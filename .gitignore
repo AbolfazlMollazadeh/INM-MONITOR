@@ -1,0 +1,16 @@
+/target/
+**/*.rs.bk
+*.profraw
+*.profdata
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.sqlite*
+*.db
+*.db-wal
+*.db-shm
+/node_modules/
+/web/node_modules/
+/web/dist/

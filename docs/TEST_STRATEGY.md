@@ -1,6 +1,6 @@
 # Verification strategy
 
-Run the four [workspace checks](../README.md) on pushes and pull requests. Current coverage checks the standalone default. Future suites must distinguish deterministic fixtures from measured production data.
+Run the four [workspace checks](../README.md) on pushes and pull requests. The [core engine suite](CORE_ENGINE.md) checks the standalone default, observations, identity, configuration, scheduling, CLI and termination. Future suites must distinguish deterministic fixtures from measured production data.
 
 | Boundary | Required regression cases |
 |---|---|
@@ -16,7 +16,7 @@ Use isolated local fixtures by default. Require explicit opt-in for real externa
 
 ## Required future fixtures and failure exercises
 
-These are acceptance scenarios for later phases. The foundation only executes the standalone-default unit test.
+These are acceptance scenarios for later phases. The engine tests cover internal lifecycle only.
 
 - Check module imports against ADR 0002 and reject cycles. Exercise each outbound purpose with denied policy, cancelled work and revoked grants on reused connections.
 - Parse synthetic reordered sockstat, sockstat6, snmp and snmp6 fields and saved diagnostic records. Deliberately vary in-use, established, LISTEN and TIME_WAIT totals. Verify missing columns, malformed rows, interrupted dumps, denied permissions and absent families yield unavailable. Assert no duplicate dual-stack, shared container namespace or VPN totals. Reset UDP rate baselines on decrease, namespace replacement and reboot. Never infer UDP sessions.

@@ -1,6 +1,7 @@
 //! Shared deployment vocabulary for INM-MONITOR.
 #![forbid(unsafe_code)]
 
+pub mod observation;
 /// The installation profile selected by the operator.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DeploymentMode {

@@ -1,6 +1,6 @@
 # Delivery sequence
 
-Only Phase 0 is authorized. Each phase requires explicit approval before starting and evidence for its exit criteria before closing.
+Phase 0 is merged. Phase 1 is authorized for local implementation only. Independent review, publication and acceptance remain pending. Each phase requires explicit approval before starting and evidence for its exit criteria before closing.
 
 | Phase | Scope | Exit evidence |
 |---|---|---|

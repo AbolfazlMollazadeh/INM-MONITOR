@@ -1,6 +1,6 @@
 # Performance budgets
 
-These targets are unmeasured. Phase 0 has no server or agent executable.
+These workloads remain unmeasured. The [Phase 1 idle smoke test](CORE_ENGINE.md) covers a local engine without an agent, database or API.
 
 | Profile | Workload | Target |
 |---|---|---|

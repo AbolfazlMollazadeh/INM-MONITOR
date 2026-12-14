@@ -1,0 +1,22 @@
+[package]
+name = "inm-server"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "inm-monitor"
+path = "src/main.rs"
+
+[dependencies]
+inm-core = { path = "../inm-core" }
+tokio = { version = "1", default-features = false, features = ["rt", "macros", "time"] }
+signal-hook = { version = "0.4.6", default-features = false }
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
+toml = { version = "0.9", default-features = false, features = ["parse", "std", "serde"] }
+
+[dev-dependencies]
+tokio = { version = "1", default-features = false, features = ["test-util"] }

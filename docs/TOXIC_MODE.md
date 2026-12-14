@@ -13,3 +13,18 @@ Professional remains the default. Require explicit opt-in per private destinatio
 | Excellent performance | دهن گاییده کارت درسته‌ها، همینجوری ادامه بده. | کیر دهنت، چه عملکرد خوبی، دمت گرم. |
 | Weekly stability | کیر دهنت، یه هفته‌ست سرورت آخ نگفته. | دهن گاییده یه هفته پایداری کامل، آفرین. |
 | Other stability milestone | دهن گاییده چه پایداری خوبی، دمت گرم. | کیر دهنت، عالی نگهش داشتی، ادامه بده. |
+
+## Eligibility before selection
+
+Use only validated event facts and allowed destination fields. Keep technical classification visible independently of wording. Filter first, then rotate among eligible variants of the event category. Persist the last variant by category and destination atomically with the selected outbox record. Retries reuse that selection subject to current authorization. If no distinct eligible variant exists, use a factual professional fallback without inventing a Toxic template.
+
+| Specific category | Required evidence | Fallback |
+|---|---|---|
+| Suspected IP restriction | Address-specific evidence meeting the moderate rule and explicit suspected metadata | General failure only for an independently established failure, otherwise suppress |
+| Packet loss or high CPU | Valid matching signal and sustained configured threshold breach | General failure if established |
+| Capacity | Sustained measured resource pressure. The user-growth variant additionally requires matching host and time growth evidence | Resource-only variant when eligible, otherwise general failure |
+| Zero loss restored | Valid recovery streak with complete scheduled coverage and measured zero loss across all required samples with positive probe counts | General recovery for confirmed improvement below threshold even when loss remains positive |
+| Weekly stability | Seven consecutive fully covered healthy days and enabled weekly milestone | General milestone only for another independently earned milestone |
+| Excellent performance | Fully covered qualifying performance window | General praise only for an earned achievement |
+
+Use the existing general recovery and other stability rows where eligible. The catalog has no generic Toxic failure row. Use a same-category professional message when no eligible general Toxic variant exists. Never recycle unrelated praise or assert unsupported facts. The existing failure, recovery and praise prefixes remain mandatory for Toxic variants.

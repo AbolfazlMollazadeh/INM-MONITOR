@@ -18,3 +18,11 @@ Apply one policy to panels, probes, redirects, notifications and feeds. Only adm
 Resolve at connection time and require every answer to satisfy policy. Connect to the validated address while preserving the original hostname for certificate and hostname verification. Check the peer and invalidate pooled connections on policy changes. Disable redirects. Enforce egress filtering independently, bound response and decompressed sizes and enforce deadlines. Fail closed if policy or TLS validation fails. Keep panel secrets scoped to the approved origin and out of responses, diagnostics and alerts.
 
 A compromised enrolled host can still misreport its own data. Preserve provenance, require corroboration and allow revocation. A compromised server account may access live decrypted secrets. Minimize token permissions and rotate after suspected compromise.
+
+## Recovery, resource limits and disclosure
+
+[Credential lifecycle](DECISIONS/0003-credential-lifecycle.md) governs key isolation, authenticated records, crash-safe migration and operator recovery. Treat database backups and key archives as separate trust domains. Loss of required keys disables credential use. Never fall back to plaintext.
+
+Apply the [API budgets](PERFORMANCE_BUDGET.md) before expensive parsing, hashing, queries and output allocation. Enforce client, endpoint and global limits together. Trust forwarded identity only from explicitly configured proxies. Reject unbounded requests. Isolate health reporting from user work.
+
+Treat outbound message construction as a separate authorization decision. Apply the [destination field policy](ALERT_POLICY.md) at enqueue and before transmission. Revoke queued disclosure on policy change. Never serialize internal events, upstream payloads, headers or secret-bearing errors into messages. Public status and sponsor surfaces cannot read the private event store directly.

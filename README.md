@@ -12,7 +12,7 @@ Use stable Rust with the 2024 edition, rustfmt, Clippy and a system linker. From
 
 ```sh
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo build --workspace --locked
 ```
@@ -26,3 +26,5 @@ cargo build --workspace --locked
 - [Contributing](CONTRIBUTING.md), [tests](docs/TEST_STRATEGY.md), [dependencies](docs/DEPENDENCY_POLICY.md), [releases](docs/RELEASE_POLICY.md)
 
 GNU [AGPL-3.0](LICENSE). See [name and branding guidelines](TRADEMARK.md).
+
+The minimum supported Rust version (MSRV) for this foundation is 1.85.0. CI uses current stable for the checks above and a separate minimum-version job. With rustup, run `cargo +1.85.0 test --workspace --locked` and `cargo +1.85.0 build --workspace --locked` to reproduce the minimum check. See the [remediation record](docs/PHASE_0_REMEDIATION.md) for local evidence and deferred verification.

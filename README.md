@@ -9,6 +9,14 @@
 
 Use a dedicated non-root account with Bash, curl and tar. This downloads the RC1 snapshot, not the latest source. Five reader fixtures are included. Check the [attestation](docs/CANDIDATE.md) for additional assurance.
 
+### Quick install
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/AbolfazlMollazadeh/INM-MONITOR/5c6b5926d26e8770b55767874e9d6e319e124679/install-rc1.sh) standalone en
+```
+
+### Manual checksum-verified installation
+
 ```bash
 (
   set -eu

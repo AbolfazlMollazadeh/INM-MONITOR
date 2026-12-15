@@ -574,13 +574,45 @@ pub async fn upload(
 /// Only fixed local tools. No user-specified program, arguments or proxy environment.
 pub enum LocalTool<'a> {
     AgentPing,
+    Echo(Grant),
+    Route(Grant),
+    Path(Grant),
+    Throughput(Grant),
     Link(&'a str),
     Traffic(&'a str),
 }
 
 pub async fn local_sample(tool: LocalTool<'_>) -> Result<String> {
     use LocalTool::*;
+    let stderr = matches!(tool, Echo(_));
+    let seconds = match tool {
+        Route(_) | Path(_) => 16,
+        _ => 4,
+    };
     let mut cmd = match tool {
+        Echo(ref g) | Route(ref g) | Path(ref g) | Throughput(ref g) => {
+            let ip = g.address().ip().to_string();
+            let family = if g.address().is_ipv4() { "-4" } else { "-6" };
+            let (exe, args): (&str, &[&str]) = match (&tool, g.protocol()) {
+                (Echo(_), Protocol::Icmp) => ("/usr/bin/fping", &[family, "-q", "-C", "3", &ip]),
+                (Route(_), Protocol::Trace) => (
+                    "/usr/bin/traceroute",
+                    &[family, "-n", "-I", "-q", "1", "-m", "12", "-w", "1", &ip],
+                ),
+                (Path(_), Protocol::Trace) => (
+                    "/usr/bin/mtr",
+                    &[family, "-n", "-j", "-c", "2", "-m", "12", &ip],
+                ),
+                (Throughput(_), Protocol::Tcp) if g.address().port() == 5201 => (
+                    "/usr/bin/iperf3",
+                    &[family, "-J", "-t", "1", "-b", "1M", "-c", &ip],
+                ),
+                _ => return Err(Error::Local),
+            };
+            let mut c = tokio::process::Command::new(exe);
+            c.args(args);
+            c
+        }
         AgentPing => {
             let g = authorize("tcp", "127.0.0.1", 10050, "", true).map_err(|_| Error::Local)?;
             let mut c = tokio::process::Command::new("/usr/bin/zabbix_get");
@@ -621,25 +653,35 @@ pub async fn local_sample(tool: LocalTool<'_>) -> Result<String> {
         .env_clear()
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .stdout(Stdio::piped())
+        .stderr(if stderr {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(if stderr {
+            Stdio::null()
+        } else {
+            Stdio::piped()
+        })
         .kill_on_drop(true)
         .spawn()
         .map_err(|_| Error::Unsupported)?;
     let mut bytes = Vec::new();
-    let result = tokio::time::timeout(std::time::Duration::from_secs(3), async {
-        child
-            .stdout
-            .take()
-            .ok_or(Error::Local)?
-            .take(65537)
+    let result = tokio::time::timeout(std::time::Duration::from_secs(seconds), async {
+        let pipe: Box<dyn AsyncRead + Unpin> = if stderr {
+            Box::new(child.stderr.take().ok_or(Error::Local)?)
+        } else {
+            Box::new(child.stdout.take().ok_or(Error::Local)?)
+        };
+        pipe.take(65537)
             .read_to_end(&mut bytes)
             .await
             .map_err(|_| Error::Local)?;
         if bytes.len() > 65536 {
             return Err(Error::Limit);
         }
-        if !child.wait().await.map_err(|_| Error::Local)?.success() {
+        let status = child.wait().await.map_err(|_| Error::Local)?;
+        if !(status.success() || stderr && status.code() == Some(1)) {
             return Err(Error::Local);
         }
         String::from_utf8(bytes).map_err(|_| Error::Protocol)
@@ -650,4 +692,136 @@ pub async fn local_sample(tool: LocalTool<'_>) -> Result<String> {
         let _ = tokio::time::timeout(std::time::Duration::from_millis(250), child.kill()).await;
     }
     result
+}
+
+/// Dedicated, operator-approved reporting endpoint. No redirects, proxies or DNS.
+#[derive(serde::Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Feed {
+    pub ip: String,
+    pub port: u16,
+    pub host: String,
+    pub path: String,
+    #[serde(default)]
+    pub allow_private: bool,
+}
+impl Feed {
+    pub fn validate(&self) -> Result<Grant> {
+        if self.path.len() > 512
+            || !self.path.starts_with('/')
+            || self.path.contains("..")
+            || self.path.contains("//")
+            || !self
+                .path
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"/_-.:?&=,".contains(&c))
+        {
+            return Err(Error::Local);
+        }
+        authorize("https", &self.ip, self.port, &self.host, self.allow_private)
+            .map_err(|_| Error::Local)
+    }
+    pub async fn fetch(&self) -> Result<String> {
+        let g = self.validate()?;
+        tokio::time::timeout(std::time::Duration::from_secs(6), async {
+            let stream = TcpStream::connect(g.address())
+                .await
+                .map_err(|_| Error::Connect)?;
+            if stream.peer_addr().ok() != Some(g.address()) {
+                return Err(Error::Connect);
+            }
+            let ssl = tls()?
+                .configure()
+                .and_then(|cfg| cfg.into_ssl(g.host()))
+                .map_err(|_| Error::Tls)?;
+            let mut socket = tokio_openssl::SslStream::new(ssl, stream).map_err(|_| Error::Tls)?;
+            Pin::new(&mut socket)
+                .connect()
+                .await
+                .map_err(|_| Error::Tls)?;
+            let req = format!(
+                "GET {} HTTP/1.0\r\nHost: {}:{}\r\nConnection: close\r\n\r\n",
+                self.path,
+                g.host(),
+                self.port
+            );
+            socket
+                .write_all(req.as_bytes())
+                .await
+                .map_err(|_| Error::Protocol)?;
+            report_body(socket).await
+        })
+        .await
+        .unwrap_or(Err(Error::Timeout))
+    }
+}
+async fn report_body(stream: impl AsyncRead + Unpin) -> Result<String> {
+    let mut data = Vec::new();
+    stream
+        .take(532481)
+        .read_to_end(&mut data)
+        .await
+        .map_err(|_| Error::Protocol)?;
+    let split = data
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .ok_or(Error::Protocol)?;
+    let body = &data[split + 4..];
+    if split + 4 > 8192 || body.len() > 524288 {
+        return Err(Error::Limit);
+    }
+    let mut headers = std::str::from_utf8(&data[..split])
+        .map_err(|_| Error::Protocol)?
+        .split("\r\n");
+    if !headers
+        .next()
+        .is_some_and(|s| s.starts_with("HTTP/1.0 200 ") || s.starts_with("HTTP/1.1 200 "))
+    {
+        return Err(Error::Protocol);
+    }
+    let mut length = None;
+    for line in headers {
+        let (name, value) = line.split_once(':').ok_or(Error::Protocol)?;
+        match name.trim().to_ascii_lowercase().as_str() {
+            "content-length" if length.is_none() => {
+                length = Some(value.trim().parse::<usize>().map_err(|_| Error::Protocol)?)
+            }
+            "content-length" | "transfer-encoding" | "content-encoding" => {
+                return Err(Error::Protocol);
+            }
+            _ => (),
+        }
+    }
+    if length.is_some_and(|n| n != body.len()) {
+        return Err(Error::Protocol);
+    }
+    String::from_utf8(body.to_vec()).map_err(|_| Error::Protocol)
+}
+#[tokio::test]
+async fn feed_limits() {
+    let mut feed = Feed {
+        host: "export.example".into(),
+        port: 443,
+        ip: "169.254.169.254".into(),
+        path: "/metrics".into(),
+        allow_private: true,
+    };
+    assert!(feed.validate().is_err());
+    feed.ip = "127.0.0.1".into();
+    assert!(feed.validate().is_ok());
+    feed.path = "/\r\n".into();
+    assert!(feed.validate().is_err());
+    assert_eq!(
+        report_body(&b"HTTP/1.0 200 OK\r\nContent-Length: 1\r\n\r\n0"[..])
+            .await
+            .unwrap(),
+        "0"
+    );
+    for raw in [
+        "HTTP/1.0 302 Found\r\n\r\n",
+        "HTTP/1.0 200 OK\r\nContent-Length: 9\r\n\r\nx",
+        "HTTP/1.0 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n",
+    ] {
+        assert!(report_body(raw.as_bytes()).await.is_err());
+    }
 }

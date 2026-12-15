@@ -26,6 +26,12 @@ struct Source {
     kind: Kind,
     max_age_secs: u64,
     file: Option<String>,
+    feed: Option<transport::Feed>,
+    target: Option<String>,
+    #[serde(default)]
+    allow_private: bool,
+    #[serde(default)]
+    allow_bandwidth: bool,
     interface: Option<String>,
     #[serde(default)]
     allow_loopback: bool,
@@ -218,6 +224,23 @@ fn parse(kind: Kind, text: &str, mut at: u64) -> Option<Sample> {
 
 impl Source {
     fn tool(&self) -> Option<LocalTool<'_>> {
+        if let Some(ip) = &self.target {
+            if self.interface.is_some() || self.allow_loopback {
+                return None;
+            }
+            let grant =
+                |proto, port| transport::authorize(proto, ip, port, "", self.allow_private).ok();
+            return match (self.kind, self.allow_bandwidth) {
+                (Kind::Fping, false) => Some(LocalTool::Echo(grant("icmp", 0)?)),
+                (Kind::Mtr, false) => Some(LocalTool::Path(grant("trace", 0)?)),
+                (Kind::Traceroute, false) => Some(LocalTool::Route(grant("trace", 0)?)),
+                (Kind::Iperf3, true) => Some(LocalTool::Throughput(grant("tcp", 5201)?)),
+                _ => None,
+            };
+        }
+        if self.allow_bandwidth || self.allow_private {
+            return None;
+        }
         match (self.kind, self.interface.as_deref(), self.allow_loopback) {
             (Kind::Zabbix, None, true) => Some(LocalTool::AgentPing),
             (Kind::Ethtool, Some(i), false) => Some(LocalTool::Link(i)),
@@ -228,18 +251,36 @@ impl Source {
     fn valid(&self) -> bool {
         wire::valid(&self.id)
             && (1..=86400).contains(&self.max_age_secs)
-            && match &self.file {
-                Some(path) => {
-                    !self.allow_loopback
-                        && self.interface.is_none()
-                        && !path.is_empty()
-                        && path.len() <= 255
+            && if let Some(feed) = &self.feed {
+                self.file.is_none()
+                    && self.target.is_none()
+                    && self.interface.is_none()
+                    && !self.allow_private
+                    && !self.allow_bandwidth
+                    && !self.allow_loopback
+                    && feed.validate().is_ok()
+            } else {
+                match &self.file {
+                    Some(path) => {
+                        !self.allow_loopback
+                            && self.target.is_none()
+                            && !self.allow_bandwidth
+                            && !self.allow_private
+                            && self.interface.is_none()
+                            && !path.is_empty()
+                            && path.len() <= 255
+                    }
+                    None => self.tool().is_some(),
                 }
-                None => self.tool().is_some(),
             }
     }
     async fn sample(&self) -> R<Sample> {
-        let (data, stamp) = if let Some(path) = &self.file {
+        let (data, stamp) = if let Some(feed) = &self.feed {
+            (
+                feed.fetch().await.map_err(|_| "feed unavailable")?,
+                wire::now()?,
+            )
+        } else if let Some(path) = &self.file {
             let f = OpenOptions::new()
                 .read(true)
                 .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
@@ -304,6 +345,9 @@ pub fn check(path: &str) -> R<()> {
         let status = if !limits.entry(id.clone()).or_default().reserve(wire::now()?) {
             "limited"
         } else {
+            if source.allow_bandwidth {
+                limits.entry(id.clone()).or_default().next = wire::now()?.saturating_add(3600);
+            }
             wire::save(STATE, &serde_json::to_vec(&limits)?)?;
             match rt.block_on(source.sample()) {
                 Ok(s)
@@ -324,7 +368,7 @@ pub fn check(path: &str) -> R<()> {
         writeln!(
             std::io::stdout(),
             "{}",
-            serde_json::json!({"source":id,"kind":source.kind,"origin":if source.file.is_some(){"snapshot"}else{"local_tool"},"status":status,"sample":sample,"checked_at":wire::now()?,"next_check":limits[id].next})
+            serde_json::json!({"source":id,"kind":source.kind,"origin":if source.file.is_some(){"snapshot"}else if source.feed.is_some(){"https"}else{"local_tool"},"status":status,"sample":sample,"checked_at":wire::now()?,"next_check":limits[id].next})
         )?;
     }
     if !ok {
@@ -435,5 +479,24 @@ mod tests {
                     .is_ok_and(|s| s.valid())
             );
         }
+    }
+}
+#[test]
+fn active_consent() {
+    let valid = |text: &str| {
+        toml::from_str::<Source>(&format!("id='test'\nmax_age_secs=60\n{text}"))
+            .is_ok_and(|s| s.valid())
+    };
+    assert!(valid(
+        "kind='iperf3'\ntarget='127.0.0.1'\nallow_private=true\nallow_bandwidth=true"
+    ));
+    assert!(!valid(
+        "kind='iperf3'\ntarget='127.0.0.1'\nallow_private=true"
+    ));
+    for k in ["mtr", "fping", "traceroute"] {
+        assert!(valid(&format!("kind='{k}'\ntarget='192.0.2.1'")));
+        assert!(!valid(&format!(
+            "kind='{k}'\ntarget='169.254.169.254'\nallow_private=true"
+        )));
     }
 }

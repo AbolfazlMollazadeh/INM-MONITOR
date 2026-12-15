@@ -40,3 +40,19 @@ Each kind accepts a local file. Only the first three also support direct checks 
 Supply only trusted local snapshots, at most 512 KiB, regular files with no final symlink. Publish atomically and preserve measurement time as modification time, including the end of the OONI aggregation window. Never touch old files to refresh them. Use max_age_secs from 1 to 86400. Filesystem metadata cannot authenticate provenance. Avoid network filesystems and special mounts because file reads can stall. Only selected numeric summaries are emitted. Keep raw reports private. Never submit individual user records. Evidence from a feed cannot establish local filtering, a route change or a server outage by itself.
 
 No third-party programs, datasets or upstream code are bundled. Operators retain responsibility for upstream terms and redistribution notices, including Zabbix AGPL, Prometheus Apache-2.0, GPL utility licenses and the separate IODA, OONI, RIS and RouteViews data conditions. Automated upstream downloads and public redistribution are unsupported.
+
+## Direct checks on the integration branch
+
+The following extends the snapshot contracts above. Omit file and configure exactly one mode. For fping, mtr or traceroute set target to one approved literal IP. Private addresses require allow_private=true. For iperf3 also set allow_bandwidth=true to enable an explicit one-second TCP test requesting 1 Mbit/s on port 5201, at most once per hour per stable source ID and directory. Use a dedicated test peer. Helpers have four seconds for completion or sixteen for path reports. Missing programs, privileges or incompatible output yield unavailable. Use trusted OS binaries only. Isolate helpers with OS egress policy.
+
+For direct HTTPS reads supply a trusted, explicitly authorized report endpoint. Example for Node Exporter behind TLS (replace the documentation address and name).
+
+```toml
+[[source]]
+id="memory"
+kind="node_exporter"
+max_age_secs=60
+feed={host="export.example",ip="192.0.2.1",port=443,path="/metrics"}
+```
+
+TLS 1.2+, literal pin, six-second limit, HTTP/1.0, status 200, no redirects, compression, proxy or chunked transfer. Maximum 8 KiB headers and 512 KiB body. Never put secrets in paths. Serve only current reports. Fetch time measures receipt, not underlying measurement age. For blackbox use a fixed approved target at the exporter. Never delegate arbitrary target selection. OONI requires a flat aggregate, IODA one event and RIS/RouteViews a single project BGPStream feed. These are operator-configured contracts, not native live ingestion from provider archives. Only lab fixtures have been tested.

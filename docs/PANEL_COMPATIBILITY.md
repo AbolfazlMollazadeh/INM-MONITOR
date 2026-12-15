@@ -1,6 +1,6 @@
 # Panel compatibility
 
-Planned means a requested target. Under investigation means identity or contract review is open. Implemented requires a working reader and contract tests. Verified additionally requires passing integration tests against a documented upstream version with recorded date, authentication method, capabilities and limitations. No version, authentication flow or endpoint is approved yet.
+Planned means a requested target. Under investigation means identity or contract review is open. Implemented requires a working reader and contract tests. Verified additionally requires passing integration tests against a documented upstream version with recorded date, authentication method, capabilities and limitations. Fixture-tested means local parser and transport fixtures only. Live-verified requires the integration evidence above. Unsupported versions fail closed. Unavailable describes a missing response or metric.
 
 | Requested name | State | First review question |
 |---|---|---|
@@ -10,16 +10,32 @@ Planned means a requested target. Under investigation means identity or contract
 | Rebecca | Planned | Confirm canonical project and API documentation |
 | Pasarguard | Planned | Identify supported releases and authorization scopes |
 | Marzneshin | Planned | Check whether node summaries are available |
-| Marzban | Planned | Confirm aggregate-only statistics access |
+| Marzban | Fixture-tested | 0.8.4 aggregate route only |
 | Hiddify Manager | Planned | Separate manager capabilities from client functionality |
 | Remnawave | Planned | Check version and read-only access contracts |
 | Alireza X-UI | Under investigation | Compare fork contract with X-UI releases |
 | S-UI | Planned | Identify upstream and version discovery mechanism |
 | H-UI | Planned | Confirm project identity and API owner |
-| Generic API adapter | Planned | Define a constrained aggregate schema without scripting |
+| Generic API adapter | Fixture-tested | Operator-provided aggregate-v1 contract only |
 
 Before writing any reader, record canonical upstream URL, license, official API references, version ranges, authentication and least privileges, permitted calls, units and response fields. Share a reader across aliases only after contract comparison and version-specific integration tests.
 
 The SDK should discover identity, version and capabilities before reading a requested subset. Unknown versions fail closed. Return typed values with source, time and units or explicit unsupported, denied, stale or failed state. Preserve measured zero. Distinguish total, active, online, disabled and expired users, aggregate traffic and rates, active connections, inbound and protocol health, core health/version, panel version and connected node health.
 
 Allow only documented read operations and necessary authentication. Never mutate users or retrieve subscriptions, UUIDs, private keys, individual configurations or personal data. Reject integrations requiring user records to compute counts. Apply [outbound and credential controls](THREAT_MODEL.md).
+
+## Experimental contracts
+
+Reviewed the official [Marzban v0.8.4 source and license](https://github.com/Gozargah/Marzban/tree/v0.8.4) (AGPL v3), [system router](https://github.com/Gozargah/Marzban/blob/v0.8.4/app/routers/system.py), [schema](https://github.com/Gozargah/Marzban/blob/v0.8.4/app/models/system.py), [bearer dependency](https://github.com/Gozargah/Marzban/blob/v0.8.4/app/models/admin.py) and [counting logic](https://github.com/Gozargah/Marzban/blob/v0.8.4/app/db/crud.py). Only GET /api/system with an already issued bearer. Require version 0.8.4. Counts can be admin-scoped. The 24-hour seen count can be global. Never interpret it as current online users. Traffic represents system uplink and downlink totals. Never request user or inbound configuration endpoints. Do not supply unrestricted administrator credentials. Use an independently restricted read-only gateway where upstream permissions are broader.
+
+Run `inm-monitor panel FILE` with a separate panel TOML and a private nonterminal token stream ending at EOF. Never put tokens on the command line, in the configuration or in version control. Maximum 4096 bytes including the final newline. The trusted local input producer must close promptly. Only one TLS GET, eight seconds for network I/O, no redirects or retries. Require HTTP 200 application/json with Content-Length, 8 KiB headers, 16 KiB body and no transfer or content encoding. No persistent token storage. No promise of secure memory erasure.
+
+```toml
+adapter = "marzban-0.8.4"
+host = "panel.example.invalid"
+ip = "192.0.2.1"
+port = 443
+allow_private = false
+```
+
+For the generic reader use adapter = "aggregate-v1" and supply path explicitly. The path must be a reviewed aggregate-only export owned by the operator. No generic upstream endpoint is assumed. Require a JSON object with schema equal to 1 and aggregate matching the strict Aggregate type in crates/inm-server/src/panel.rs. Every field is optional. Counts are unsigned, versions are three unsigned 16-bit integers and core_up is boolean. Protocol counts refer to inbounds. Missing capabilities print null. Never point this reader at raw user, subscription, configuration or credential endpoints. Restrict its token to this export alone. Fixture coverage tests parsing, rejected fields, framing and TLS separately. No end-to-end live panel has been verified.

@@ -5,6 +5,7 @@ mod host;
 mod infrastructure;
 mod logging;
 mod network;
+mod panel;
 mod scheduler;
 mod security;
 #[cfg(test)]
@@ -32,7 +33,7 @@ use tokio::{runtime::Builder, time::Instant};
 type Result<T> = std::result::Result<T, &'static str>;
 
 const HELP: &str = "inm-monitor — Monitor. Detect. Understand.
-Usage: inm-monitor --help | diagnose FILE | snapshot | --version | config print-default
+Usage: inm-monitor --help | panel FILE | diagnose FILE | snapshot | --version | config print-default
        inm-monitor run | doctor | config validate [--config FILE] [--set key=value]...
 Standalone runtime and explicitly authorized outbound checks.";
 
@@ -140,6 +141,12 @@ fn cli(sink: &logging::Sink) -> std::result::Result<(), (u8, &'static str)> {
         .collect::<std::result::Result<_, _>>()?;
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let (command, options) = match args.as_slice() {
+        ["panel", path] => {
+            let aggregate = panel::fetch(path).map_err(|e| (1, e))?;
+            let json = serde_json::to_string(&aggregate).map_err(|_| (1, "invalid summary"))?;
+            return writeln!(io::stdout(), "panel=reachable {json}")
+                .map_err(|_| (1, "output unavailable"));
+        }
         ["diagnose", path] => {
             let text = config::read_text(path.as_ref()).map_err(|e| (2, e))?;
             let now = SystemTime::now()

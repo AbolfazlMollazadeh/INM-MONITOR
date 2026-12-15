@@ -408,3 +408,117 @@ mod certificate_tests {
         }
     }
 }
+
+pub use crate::security::{PanelGrant, panel as approve_panel};
+pub async fn read_panel(
+    grant: &PanelGrant,
+    token: &str,
+    connector: &SslConnector,
+) -> Result<Vec<u8>> {
+    let g = &grant.endpoint;
+    let socket = TcpStream::connect(g.address())
+        .await
+        .map_err(|_| Error::Connect)?;
+    if socket.peer_addr().ok() != Some(g.address()) {
+        return Err(Error::Connect);
+    }
+    let ssl = connector
+        .configure()
+        .and_then(|cfg| cfg.into_ssl(g.host()))
+        .map_err(|_| Error::Tls)?;
+    let mut stream = tokio_openssl::SslStream::new(ssl, socket).map_err(|_| Error::Tls)?;
+    Pin::new(&mut stream)
+        .connect()
+        .await
+        .map_err(|_| Error::Tls)?;
+    let request = format!(
+        "GET {} HTTP/1.1\r\nHost: {}:{}\r\nAccept: application/json\r\nAuthorization: Bearer {}\r\nConnection: close\r\n\r\n",
+        grant.path(),
+        g.host(),
+        g.address().port(),
+        token
+    );
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .map_err(|_| Error::Protocol)?;
+    read_json(stream).await
+}
+
+async fn read_json(mut stream: impl AsyncRead + Unpin) -> Result<Vec<u8>> {
+    let mut buf = [0; 8192];
+    let mut used = 0;
+    let split = loop {
+        if used == buf.len() {
+            return Err(Error::Limit);
+        }
+        let n = stream
+            .read(&mut buf[used..])
+            .await
+            .map_err(|_| Error::Protocol)?;
+        if n == 0 {
+            return Err(Error::Protocol);
+        }
+        used += n;
+        if let Some(i) = buf[..used].windows(4).position(|s| s == b"\r\n\r\n") {
+            break i + 4;
+        }
+    };
+    let mut lines = std::str::from_utf8(&buf[..split - 4])
+        .map_err(|_| Error::Protocol)?
+        .split("\r\n");
+    if !lines
+        .next()
+        .is_some_and(|s| s.starts_with("HTTP/1.1 200 ") || s.starts_with("HTTP/1.0 200 "))
+    {
+        return Err(Error::Protocol);
+    }
+    let mut length = None;
+    let mut json = false;
+    for line in lines {
+        let (key, value) = line.split_once(':').ok_or(Error::Protocol)?;
+        match key.trim().to_ascii_lowercase().as_str() {
+            "content-length" if length.is_none() => {
+                length = Some(value.trim().parse::<usize>().map_err(|_| Error::Protocol)?)
+            }
+            "content-type" if !json => {
+                if !value
+                    .split(';')
+                    .next()
+                    .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/json"))
+                {
+                    return Err(Error::Protocol);
+                }
+                json = true
+            }
+            "content-length" | "transfer-encoding" | "content-encoding" | "content-type" => {
+                return Err(Error::Protocol);
+            }
+            _ => (),
+        }
+    }
+    let n = length
+        .filter(|v| json && *v <= 16384 && *v >= used - split)
+        .ok_or(Error::Limit)?;
+    let mut body = vec![0; n];
+    body[..used - split].copy_from_slice(&buf[split..used]);
+    stream
+        .read_exact(&mut body[used - split..])
+        .await
+        .map_err(|_| Error::Protocol)?;
+    Ok(body)
+}
+#[tokio::test]
+async fn panel_envelope() {
+    for (status, n, ok) in [
+        (200, 2, true),
+        (301, 2, false),
+        (200, 16385, false),
+        (200, 3, false),
+    ] {
+        let response = format!(
+            "HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {n}\r\n\r\n{{}}"
+        );
+        assert_eq!(read_json(response.as_bytes()).await.is_ok(), ok);
+    }
+}

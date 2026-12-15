@@ -11,6 +11,8 @@ name = "inm-monitor"
 path = "src/main.rs"
 
 [dependencies]
+serde_json = { version = "1", default-features = false, features = ["std"] }
+serde = { version = "1", default-features = false, features = ["derive", "std"] }
 rustix = { version = "1", default-features = false, features = ["fs", "std"] }
 openssl = { version = "0.10", default-features = false }
 tokio-openssl = { version = "0.6", default-features = false }

@@ -95,6 +95,32 @@ pub fn authorize(protocol: &str, ip: &str, port: u16, host: &str, private: bool)
     })
 }
 
+pub struct PanelGrant {
+    pub endpoint: Grant,
+    path: String,
+}
+impl PanelGrant {
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+}
+pub fn panel(ip: &str, port: u16, host: &str, private: bool, path: &str) -> Result<PanelGrant> {
+    if path.len() > 128
+        || !path.starts_with('/')
+        || !path[1..].split('/').all(|s| {
+            !s.is_empty()
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+        })
+    {
+        return Err("invalid aggregate path");
+    }
+    Ok(PanelGrant {
+        endpoint: authorize("https", ip, port, host, private)?,
+        path: path.into(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -163,6 +163,102 @@ def change_ad(data):
             cfg["items"]=items
         atomic("sponsors.json",json.dumps(cfg,ensure_ascii=False).encode())
 
+PUBLIC_REQUESTS = collections.deque(maxlen=120)
+STATES = ("operational","degraded","partial","major","maintenance","unknown")
+TRANSLATIONS = {
+    "en": ("Operational","Degraded performance","Partial outage","Major outage","Maintenance","Unknown"),
+    "fa": ("فعال","افت عملکرد","قطعی جزئی","قطعی گسترده","تعمیرات","نامشخص"),
+}
+
+def public_text(text):
+    if not isinstance(text,str) or not re.fullmatch(r"[a-zA-Zآ-ی۰-۹\u200c0-9 ،!؟-]{0,96}",text):
+        raise ValueError("use a public display label only")
+    if any(w in text for w in ("کصکش","کیر","گاییده")):
+        raise ValueError("private language")
+    return text
+
+def change_page(data):
+    with GUARD:
+        pages=settings("pages.json")
+        key=data["id"]
+        if not re.fullmatch("[a-z][a-z0-9-]{0,35}",key):
+            raise ValueError()
+        items=[p for p in pages["items"] if p["id"]!=key]
+        if not data.get("remove"):
+            if len(items)>=12 or data["language"] not in TRANSLATIONS or data["theme"] not in ("light","dark"):
+                raise ValueError()
+            if data["state"] not in (*STATES,"auto") or not data["title"] or not data["component"]:
+                raise ValueError()
+            if not re.fullmatch("[a-z0-9-]{1,32}",data["rule"]):
+                raise ValueError()
+            if data.get("logo"):
+                png(data["logo"])
+            item={k:public_text(data[k]) for k in ("title","component","description","contact","notice")}
+            item.update({k:data[k] for k in ("id","rule","language","theme","state","logo")})
+            item.update({k:data[k] is True for k in ("enabled","sponsors","timeline")})
+            items.append(item)
+        pages["items"]=items
+        atomic("pages.json",json.dumps(pages,ensure_ascii=False).encode())
+
+def status_sample(db,state):
+    at=state["at"]
+    db.execute("DELETE FROM availability WHERE slot<?",(at//60-129600,))
+    for page in settings("pages.json")["items"]:
+        if not page["enabled"]:
+            continue
+        key=page["id"]
+        track=state["tracks"].get(page["rule"])
+        status=page["state"]
+        if status=="auto":
+            status="unknown"
+            if track and track["last"]==at and track["count"]>0:
+                status=("operational","degraded","major")[track["level"]]
+                if track["candidate"]>track["level"]:
+                    status="unknown"
+        if state.get("maintenance"):
+            status="maintenance"
+        db.execute("INSERT INTO availability VALUES(?,?,?) ON CONFLICT(page,slot) DO UPDATE SET code=max(code,excluded.code)",
+                   (key,at//60,STATES.index(status) if page["state"]=="auto" else 5))
+        row=db.execute("SELECT code FROM timeline WHERE page=? ORDER BY at DESC LIMIT 1",(key,)).fetchone()
+        if not row or row[0]!=STATES.index(status):
+            db.execute("INSERT OR REPLACE INTO timeline VALUES(?,?,?)",(key,at,STATES.index(status)))
+            db.execute("DELETE FROM timeline WHERE page=? AND at NOT IN (SELECT at FROM timeline WHERE page=? ORDER BY at DESC LIMIT 100)",(key,key))
+
+def public_page(key):
+    import html
+    esc=html.escape
+    page=next((x for x in settings("pages.json")["items"] if x["id"]==key and x["enabled"] is True),None)
+    if not page:
+        return None
+    language=page["language"]
+    words=TRANSLATIONS[language]
+    fa=language=="fa"
+    direction="rtl" if fa else "ltr"
+    out=[f'<!doctype html><html lang="{language}" dir="{direction}" data-theme="{page["theme"]}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><title>INM-MONITOR</title><main><strong>INM-MONITOR</strong>']
+    if page["logo"]:
+        out.append(f'<img height="52" alt="" src="{png(page["logo"])}">')
+    slot=now()//60
+    with database() as db:
+        row=db.execute("SELECT code FROM availability WHERE page=? AND slot BETWEEN ? AND ? ORDER BY slot DESC LIMIT 1",(key,slot-1,slot)).fetchone()
+        current=page["state"] if page["state"]!="auto" else STATES[row[0]] if row else "unknown"
+        out.append(f'<h1>{esc(page["title"])}</h1><p>{esc(page["description"])}</p><section><h2>{esc(page["component"])}</h2><b>{words[STATES.index(current)]}</b><p>{esc(page["notice"])}</p>')
+        for days in (7,30,90):
+            total=days*1440
+            valid,up=db.execute("SELECT count(*),sum(code=0) FROM availability WHERE page=? AND slot>=? AND slot<? AND code<4",(key,slot-total,slot)).fetchone()
+            ratio=f"{100*up/valid:.2f}%" if valid>=total*.95 else words[5]
+            label="روز" if fa else "days"
+            out.append(f'<div class="line">{days} {label}<strong>{ratio}</strong></div>')
+        if page["timeline"]:
+            for at,code in db.execute("SELECT at,code FROM timeline WHERE page=? ORDER BY at DESC LIMIT 20",(key,)):
+                stamp=time.strftime("%Y-%m-%d %H:%M UTC",time.gmtime(at))
+                out.append(f'<div class="line">{stamp}<span>{words[code]}</span></div>')
+    out.append(f'</section><p>{esc(page["contact"])}</p>')
+    ad=sponsor("public") if page["sponsors"] else None
+    if ad:
+        label="حامی مالی" if fa else "Sponsored"
+        out.append(f'<aside>{label} · <a rel="noreferrer sponsored" href="{esc(ad["url"])}">{esc(public_text(ad["name"]))}</a></aside>')
+    return ("".join(out)+"</main></html>").encode()
+
 def now():
     return int(time.time())
 
@@ -183,6 +279,9 @@ def init():
         CREATE TABLE IF NOT EXISTS stats(id TEXT PRIMARY KEY, shows INTEGER, clicks INTEGER);
         CREATE TABLE IF NOT EXISTS users(role TEXT PRIMARY KEY, salt BLOB, digest BLOB);
         CREATE TABLE IF NOT EXISTS history(at INTEGER PRIMARY KEY, data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS availability(page TEXT, slot INTEGER, code INTEGER, PRIMARY KEY(page,slot)) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS age ON availability(slot);
+        CREATE TABLE IF NOT EXISTS timeline(page TEXT, at INTEGER, code INTEGER, PRIMARY KEY(page,at)) WITHOUT ROWID;
         PRAGMA user_version=1;
         """)
 
@@ -214,6 +313,7 @@ def record(state):
     if len(data) > 65536:
         raise ValueError("Oversized history")
     with database() as db:
+        status_sample(db,state)
         db.execute("DELETE FROM history WHERE at < ?", (now()-86400,))
         db.execute("DELETE FROM history WHERE at IN (SELECT at FROM history ORDER BY at DESC LIMIT -1 OFFSET 2879)")
         db.execute("INSERT OR IGNORE INTO history VALUES(?,?)", (state["at"], data))
@@ -251,7 +351,7 @@ def snapshot(role, csrf):
             state = json.loads(f.read(4194304))
     with database() as db:
         stats=db.execute("SELECT id,shows,clicks FROM stats LIMIT 32").fetchall() if role=="admin" else []
-    return dict(campaigns=settings("sponsors.json") if role=="admin" else None,sponsors={k:sponsor(k) for k in ("dashboard","sidebar","footer")},stats=stats,role=role, csrf=csrf, now=now(), at=history[-1][0] if history else None,
+    return dict(pages=settings("pages.json") if role=="admin" else None,campaigns=settings("sponsors.json") if role=="admin" else None,sponsors={k:sponsor(k) for k in ("dashboard","sidebar","footer")},stats=stats,role=role, csrf=csrf, now=now(), at=history[-1][0] if history else None,
                 history=history, tracks=state.get("tracks", {}), events=state.get("history", [])[-50:],
                 queued=len(state.get("pending", [])), lost=state.get("lost", 0),
                 storage=os.stat(DB).st_size, logs=list(LOG),
@@ -282,6 +382,13 @@ class Dashboard(http.server.BaseHTTPRequestHandler):
         host = f"127.0.0.1:{PORT}"
         if self.headers.get_all("Host") != [host]:
             return self.respond(403, {})
+        if not post and re.fullmatch("/status/[a-z][a-z0-9-]{0,35}",self.path):
+            with GUARD:
+                if len(PUBLIC_REQUESTS)==120 and time.monotonic()-PUBLIC_REQUESTS[0]<60:
+                    return self.respond(429,{})
+                PUBLIC_REQUESTS.append(time.monotonic())
+            content=public_page(self.path[8:])
+            return self.respond(200,content,"text/html") if content else self.respond(404,{})
         if not post and self.path == "/placement":
             return self.respond(200, sponsor("login"))
         if not post and self.path in FILES:
@@ -337,9 +444,9 @@ class Dashboard(http.server.BaseHTTPRequestHandler):
                 return self.respond(200,{})
         if role != "admin":
             return self.respond(403, {})
-        if self.path == "/campaign":
+        if self.path in ("/campaign","/status"):
             try:
-                change_ad(data)
+                (change_ad if self.path=="/campaign" else change_page)(data)
             except (ValueError,TypeError,KeyError,OSError,zlib.error):
                 return self.respond(400,{})
             return self.respond(200,{})

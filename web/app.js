@@ -2,7 +2,7 @@
 const $=s=>document.querySelector(s);
 let fa=localStorage.lang==="fa",theme=localStorage.theme||"system",page=0,data,series="cpu.busy_bp";
 const t=(a,b)=>fa?b:a;
-const labels=()=>t("Overview|Network|Infrastructure|Restrictions|VPN panels|Capacity|Monitoring nodes|External sources|Incidents|Telegram|Settings|System logs|Sponsorship","نمای کلی|شبکه|زیرساخت|محدودیت‌ها|پنل‌ها|ظرفیت|گره‌های پایش|منابع بیرونی|رخدادها|تلگرام|تنظیمات|گزارش سیستم|حمایت مالی").split("|");
+const labels=()=>t("Overview|Network|Infrastructure|Restrictions|VPN panels|Capacity|Monitoring nodes|External sources|Incidents|Telegram|Settings|System logs|Sponsorship|Status pages","نمای کلی|شبکه|زیرساخت|محدودیت‌ها|پنل‌ها|ظرفیت|گره‌های پایش|منابع بیرونی|رخدادها|تلگرام|تنظیمات|گزارش سیستم|حمایت مالی|صفحه وضعیت").split("|");
 const prefixes=["","network.","","diagnosis.","panel.","capacity.","agent.","external."];
 const units={"cpu.busy_bp":["CPU","پردازنده"],"memory.used_bp":["Memory","حافظه"],"root.used_bp":["Root disk","دیسک اصلی"],"swap.used_bp":["Swap","حافظه مبادله"]};
 const date=n=>n?new Date(n*1000).toLocaleString(fa?"fa-IR":"en-GB"):t("Unavailable","ناموجود");
@@ -84,6 +84,17 @@ function editAd(s){
  }
  const d=el(s,"details");el(d,"summary",t("Add sponsor","افزودن حامی"));editor(d,"campaign",fields);
 }
+function editStatus(s){
+ const fields=[["id","Public slug","شناسه عمومی"],["title","Title","عنوان"],["description","Description","توضیحات"],["component","Component label","نام عمومی سرویس"],["rule","Internal rule ID (private)","شناسه خصوصی قاعده"],["language","Language","زبان",["en","fa"]],["theme","Theme","پوسته",["light","dark"]],["logo","Local PNG","تصویر محلی"],["notice","Maintenance notice","اعلام تعمیرات"],["contact","Contact label","راه ارتباطی"],["state","Status","وضعیت",["auto","operational","degraded","partial","major","maintenance","unknown"]],["timeline","Show history","نمایش تاریخچه","checkbox"],["sponsors","Allow sponsorship","اجازه تبلیغ","checkbox"],["enabled","Publish publicly","انتشار عمومی","checkbox"]];
+ el(s,"p",t("Use public names only. Publication allows access without signing in. Never enter private data.","فقط نام عمومی بنویسید. صفحه منتشرشده بدون ورود در دسترس است."));
+ for(const item of data.pages.items){
+ const d=el(s,"details");el(d,"summary",item.title);
+ if(item.enabled){const a=el(d,"a","/status/"+item.id);a.href="/status/"+item.id;a.target="_blank";a.rel="noopener"}
+ editor(d,"status",fields,item);
+ button(d,t("Remove","حذف"),()=>{if(confirm(t("Remove page?","حذف صفحه؟")))request("status",{id:item.id,remove:true})});
+ }
+ const d=el(s,"details");el(d,"summary",t("Add status page","افزودن صفحه"));editor(d,"status",fields);
+}
 function render(){
  if(!data)return;
  const view=$("#view");view.replaceChildren();
@@ -124,6 +135,7 @@ function render(){
  }
  if(page===9)el(section("Telegram"),"p",data.telegram?t("Configuration present. Check delivery with inm-monitor telegram status.","تنظیمات موجود است. وضعیت تحویل را با inm-monitor telegram status ببینید."):t("No telegram.toml configured.","تلگرام تنظیم نشده است."));
  if(page===10){const s=section(labels()[10]);line(s,t("Database","پایگاه داده"),data.storage+" B");line(s,t("Role","نقش"),data.role);line(s,t("Sample history","تاریخچه نمونه‌ها"),data.history.length);line(s,t("Refresh interval","فاصله به‌روزرسانی"),"30 s")}
+ if(page===13){const s=section(labels()[13]);if(data.pages)editStatus(s);else empty(s)}
  if(page===12){const s=section(labels()[12]);if(data.campaigns)editAd(s);for(const [id,shows,clicks] of data.stats)line(s,id,shows+" "+t("impressions","نمایش")+" · "+clicks+" "+t("clicks","کلیک"))}
  placement(view,data.sponsors.footer,"footer");
  if(page===11){const s=section(labels()[11]);if(!data.logs.length)empty(s);for(const [at,log] of [...data.logs].reverse())line(s,log,date(at))}

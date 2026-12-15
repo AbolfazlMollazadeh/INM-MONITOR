@@ -5,33 +5,12 @@
 
 [بررسی منابع اختیاری و ورود گزارش‌ها](docs/EXTERNAL.fa.md) · [داشبورد خصوصی](docs/DASHBOARD.fa.md) · [تلگرام](docs/TELEGRAM.fa.md)
 
-## نصب بسته آزمایشی RC1
+## نصب RC2 روی اوبونتو ۲۲٫۰۴ و نسخه‌های پشتیبانی‌شده جدیدتر
 
-با کاربر عادی اختصاصی و ابزارهای Bash و curl و tar اجرا کنید. این بسته مربوط به RC1 با پنج خواننده آزمایشی است و تغییرات بعدی شاخه را ندارد. برای اطمینان بیشتر گواهی ساخت را بررسی کنید.
-
-### نصب سریع
+نصب هر دو معماری در کانتینر اوبونتو ۲۲٫۰۴ آزمایش شد. نیازی به ارتقای glibc نیست. اگر نصب RC1 ناقص ماند، بدون حذف تنظیمات با **همان کاربر** دوباره نصب کنید. اجرای دستور با root حساب جداگانه‌ای می‌سازد و اطلاعات کاربر دیگری را منتقل نمی‌کند. برای مدیریت این حساب از `runuser -u inm-monitor -- /var/lib/inm-monitor/.local/bin/inm-monitor` استفاده کنید. داشبورد را فقط از طریق تونل SSH باز کنید. [بسته‌های RC2](https://github.com/AbolfazlMollazadeh/INM-MONITOR/releases/tag/v0.1.0-rc.2).
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/AbolfazlMollazadeh/INM-MONITOR/5c6b5926d26e8770b55767874e9d6e319e124679/install-rc1.sh) standalone fa
-```
-
-### روش دستی با بررسی هش
-
-```bash
-(
-  set -eu
-  umask 077
-  case "$(uname -m)" in
-    x86_64) arch=amd64; hash=631604138db002f45d9b65f11d78def25b1230b96c181a6a289216ef8be0d079 ;;
-    aarch64) arch=arm64; hash=d54d60b3052ff06c3b58d996b0e16f04223f7a95e255b8a5817c408e8a1ff668 ;;
-    *) exit 1 ;;
-  esac
-  cd "$(mktemp -d)"
-  curl -fsSL --proto '=https' --proto-redir '=https' -o inm.tgz "https://github.com/AbolfazlMollazadeh/INM-MONITOR/releases/download/v0.1.0-rc.1/inm-monitor-0.1.0-experimental-f8986a140c00-$arch.tar.gz"
-  printf '%s  inm.tgz\n' "$hash" | sha256sum -c -
-  tar xzf inm.tgz
-  bash bundle/setup.sh f8986a140c008c4be5b7457f414c0a224d9f279e standalone fa
-)
+(set -eu; f=$(mktemp); trap 'rm -f -- "$f"' EXIT; curl -fsSL --proto '=https' --proto-redir '=https' https://raw.githubusercontent.com/AbolfazlMollazadeh/INM-MONITOR/87be76436db2ed01c6c74774feed37ca831c4b0d/install-rc2.sh -o "$f"; echo "6ba58308deea5f854aa24c54ed6e16060a82b12a9d85b1f780ec247b2c279dc5  $f" | sha256sum -c -; bash "$f" standalone fa)
 ```
 
 ![داشبورد واقعی](docs/screenshots/overview-fa.png)

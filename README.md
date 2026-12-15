@@ -5,33 +5,12 @@
 
 [Optional external checks and report imports](docs/EXTERNAL.md) · [Private dashboard](docs/DASHBOARD.md) · [Telegram](docs/TELEGRAM.md)
 
-## Install the tested RC1 bundle
+## Install RC2 on Ubuntu 22.04 and newer supported systems
 
-Use a dedicated non-root account with Bash, curl and tar. This downloads the RC1 snapshot, not the latest source. Five reader fixtures are included. Check the [attestation](docs/CANDIDATE.md) for additional assurance.
-
-### Quick install
+Both architectures passed installation in Ubuntu 22.04 containers. No glibc upgrade is required. Use Bash, curl and tar. If RC1 failed, retry as the **same user** to reuse the managed directory and configuration. No purge is needed. Root creates a separate locked account and does not migrate another user's data. For that account use `runuser -u inm-monitor -- /var/lib/inm-monitor/.local/bin/inm-monitor`. Keep dashboard access private via SSH. [RC2 packages](https://github.com/AbolfazlMollazadeh/INM-MONITOR/releases/tag/v0.1.0-rc.2).
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/AbolfazlMollazadeh/INM-MONITOR/5c6b5926d26e8770b55767874e9d6e319e124679/install-rc1.sh) standalone en
-```
-
-### Manual checksum-verified installation
-
-```bash
-(
-  set -eu
-  umask 077
-  case "$(uname -m)" in
-    x86_64) arch=amd64; hash=631604138db002f45d9b65f11d78def25b1230b96c181a6a289216ef8be0d079 ;;
-    aarch64) arch=arm64; hash=d54d60b3052ff06c3b58d996b0e16f04223f7a95e255b8a5817c408e8a1ff668 ;;
-    *) exit 1 ;;
-  esac
-  cd "$(mktemp -d)"
-  curl -fsSL --proto '=https' --proto-redir '=https' -o inm.tgz "https://github.com/AbolfazlMollazadeh/INM-MONITOR/releases/download/v0.1.0-rc.1/inm-monitor-0.1.0-experimental-f8986a140c00-$arch.tar.gz"
-  printf '%s  inm.tgz\n' "$hash" | sha256sum -c -
-  tar xzf inm.tgz
-  bash bundle/setup.sh f8986a140c008c4be5b7457f414c0a224d9f279e standalone en
-)
+(set -eu; f=$(mktemp); trap 'rm -f -- "$f"' EXIT; curl -fsSL --proto '=https' --proto-redir '=https' https://raw.githubusercontent.com/AbolfazlMollazadeh/INM-MONITOR/87be76436db2ed01c6c74774feed37ca831c4b0d/install-rc2.sh -o "$f"; echo "6ba58308deea5f854aa24c54ed6e16060a82b12a9d85b1f780ec247b2c279dc5  $f" | sha256sum -c -; bash "$f" standalone en)
 ```
 
 ![Live local overview](docs/screenshots/overview.png)

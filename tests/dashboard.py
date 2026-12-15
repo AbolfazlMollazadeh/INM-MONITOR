@@ -55,6 +55,7 @@ with tempfile.TemporaryDirectory() as work:
             page.goto(url)
             page.wait_for_selector("#login")
             assert page.evaluate("async()=> (await fetch('/api')).status")==401
+            screenshots = os.environ.get("INM_SCREENSHOTS")
             for role in ["admin","viewer"]:
                 page.select_option("#role",role)
                 page.fill("#password",password)
@@ -64,8 +65,13 @@ with tempfile.TemporaryDirectory() as work:
                 assert page.evaluate("async()=> (await fetch('/ack',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status")==403
                 if role=="viewer":
                     assert page.evaluate("""async()=> (await fetch('/silence',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF':data.csrf},body:JSON.stringify({id:'cpu'})})).status""")==403
+                if screenshots and role=="admin":
+                    page.screenshot(path=screenshots+"/overview.png",full_page=True)
                 page.click("#theme")
                 page.click("#lang")
+                if screenshots and role=="admin":
+                    page.wait_for_timeout(350)
+                    page.screenshot(path=screenshots+"/overview-fa.png",full_page=True)
                 page.set_viewport_size({"width":390,"height":820})
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 for i in range(page.locator("nav button").count()):

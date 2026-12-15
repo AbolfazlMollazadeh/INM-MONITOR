@@ -2,7 +2,7 @@
 const $=s=>document.querySelector(s);
 let fa=localStorage.lang==="fa",theme=localStorage.theme||"system",page=0,data,series="cpu.busy_bp";
 const t=(a,b)=>fa?b:a;
-const labels=()=>t("Overview|Network|Infrastructure|Restrictions|VPN panels|Capacity|Monitoring nodes|External sources|Incidents|Telegram|Settings|System logs","نمای کلی|شبکه|زیرساخت|محدودیت‌ها|پنل‌ها|ظرفیت|گره‌های پایش|منابع بیرونی|رخدادها|تلگرام|تنظیمات|گزارش سیستم").split("|");
+const labels=()=>t("Overview|Network|Infrastructure|Restrictions|VPN panels|Capacity|Monitoring nodes|External sources|Incidents|Telegram|Settings|System logs|Sponsorship","نمای کلی|شبکه|زیرساخت|محدودیت‌ها|پنل‌ها|ظرفیت|گره‌های پایش|منابع بیرونی|رخدادها|تلگرام|تنظیمات|گزارش سیستم|حمایت مالی").split("|");
 const prefixes=["","network.","","diagnosis.","panel.","capacity.","agent.","external."];
 const units={"cpu.busy_bp":["CPU","پردازنده"],"memory.used_bp":["Memory","حافظه"],"root.used_bp":["Root disk","دیسک اصلی"],"swap.used_bp":["Swap","حافظه مبادله"]};
 const date=n=>n?new Date(n*1000).toLocaleString(fa?"fa-IR":"en-GB"):t("Unavailable","ناموجود");
@@ -41,6 +41,49 @@ function chart(section,rows,key){
  }
 }
 function format(k,v){if(!Number.isFinite(v))return "—";return k.endsWith("_bp")?(v/100).toFixed(1)+"%":v.toLocaleString("en",{maximumFractionDigits:2})}
+const shown=new Set();
+function placement(parent,ad,place){
+ if(!ad)return;
+ const box=el(parent,"aside");
+ el(box,"small",t("Sponsored","حامی مالی"));
+ const a=el(box,"a",ad.name);a.href=ad.url;a.target="_blank";a.rel="noopener noreferrer sponsored";
+ for(const field of ["logo","banner"])if(ad[field]){const img=el(a,"img");img.src=ad[field];img.alt="";img.className=field}
+ el(box,"div",ad.description);
+ if(data&&ad.id){
+ const count=click=>fetch("/count",{method:"POST",headers:{"Content-Type":"application/json","X-CSRF":data.csrf},body:JSON.stringify({place,id:ad.id,click}),keepalive:true});
+ if(!shown.has(place+":"+ad.id)){shown.add(place+":"+ad.id);count(false)}
+ a.onclick=()=>count(true);
+ }
+}
+function editor(parent,path,fields,defaults={}){
+ const form=el(parent,"form","","editor");
+ for(const [key,en,fr,type="text",initial=""] of fields){
+  const label=el(form,"label",t(en,fr));
+  const field=el(label,Array.isArray(type)?"select":"input");
+  field.name=key;
+  if(Array.isArray(type))for(const choice of type)el(field,"option",choice).value=choice;
+  else field.type=type;
+  if(type==="checkbox")field.checked=Boolean(defaults[key]??initial);
+  else field.value=defaults[key]??initial;
+ }
+ el(form,"button",t("Save","ذخیره"),"primary");
+ form.onsubmit=e=>{
+  e.preventDefault();const obj={};
+  for(const field of form.elements)if(field.name)obj[field.name]=field.type==="checkbox"?field.checked:field.type==="number"?field.valueAsNumber:field.value;
+  request(path,obj);
+ };
+ return form
+}
+function editAd(s){
+ const cfg=data.campaigns;
+ editor(s,"campaign",[["enabled","Enable sponsorship","فعال","checkbox"],["statistics","Count impressions and clicks","شمارش نمایش و کلیک","checkbox"],["interval","Rotation seconds","چرخش (ثانیه)","number"]],cfg);
+ const fields=[["id","ID","شناسه"],["name","Sponsor","حامی"],["url","HTTPS destination","پیوند امن","url"],["description","Description","توضیحات"],["logo","Local logo PNG","نشان محلی PNG"],["banner","Local banner PNG","بنر محلی PNG"],["placements","Placements, comma separated","مکان‌ها با ویرگول انگلیسی","text","dashboard"],["priority","Priority","اولویت","number",1],["start","Start (Unix)","شروع یونیکس","number",data.now],["end","End (Unix)","پایان یونیکس","number",data.now+86400],["enabled","Active","فعال","checkbox"]];
+ for(const item of cfg.items){
+ const d=el(s,"details");el(d,"summary",item.name);editor(d,"campaign",fields,item);
+ button(d,t("Remove","حذف"),()=>{if(confirm(t("Remove campaign?","حذف شود؟")))request("campaign",{id:item.id,remove:true})});
+ }
+ const d=el(s,"details");el(d,"summary",t("Add sponsor","افزودن حامی"));editor(d,"campaign",fields);
+}
 function render(){
  if(!data)return;
  const view=$("#view");view.replaceChildren();
@@ -49,6 +92,8 @@ function render(){
  const stale=!data.at||Math.abs(Date.now()/1000-data.at)>65;
  $("#fresh").textContent=(stale?t("Stale or unavailable","کهنه یا ناموجود"):t("Latest sample","آخرین نمونه"))+" · "+date(data.at)+" · "+data.mode;
  $("#fresh").className=stale?"warning":"";
+ $("nav aside")?.remove();placement($("nav"),data.sponsors.sidebar,"sidebar");
+ if(page===0)placement(view,data.sponsors.dashboard,"dashboard");
  const values=data.history.at(-1)?.[1]||{};
  const section=title=>{const s=el(view,"section");el(s,"h2",title);return s};
  const line=(s,k,v)=>{const r=el(s,"div","","line");el(r,"code",k);el(r,"code",v);return r};
@@ -79,6 +124,8 @@ function render(){
  }
  if(page===9)el(section("Telegram"),"p",data.telegram?t("Configuration present. Check delivery with inm-monitor telegram status.","تنظیمات موجود است. وضعیت تحویل را با inm-monitor telegram status ببینید."):t("No telegram.toml configured.","تلگرام تنظیم نشده است."));
  if(page===10){const s=section(labels()[10]);line(s,t("Database","پایگاه داده"),data.storage+" B");line(s,t("Role","نقش"),data.role);line(s,t("Sample history","تاریخچه نمونه‌ها"),data.history.length);line(s,t("Refresh interval","فاصله به‌روزرسانی"),"30 s")}
+ if(page===12){const s=section(labels()[12]);if(data.campaigns)editAd(s);for(const [id,shows,clicks] of data.stats)line(s,id,shows+" "+t("impressions","نمایش")+" · "+clicks+" "+t("clicks","کلیک"))}
+ placement(view,data.sponsors.footer,"footer");
  if(page===11){const s=section(labels()[11]);if(!data.logs.length)empty(s);for(const [at,log] of [...data.logs].reverse())line(s,log,date(at))}
 }
 async function request(path="api",body){
@@ -89,11 +136,13 @@ async function request(path="api",body){
  $("#error").hidden=true;
  if(path!=="api")return request();
  data=await res.json();$("#login").hidden=true;$("#shell").hidden=$("#logout").hidden=false;render();
- }catch{const e=$("#error");e.hidden=false;e.textContent=t("Request failed. Check credentials, source and service. Displayed data may be stale.","درخواست ناموفق بود. اطلاعات ورود و سرویس را بررسی کنید. داده‌ها ممکن است کهنه باشند.");render()}
+ }catch{const e=$("#error");e.hidden=false;e.textContent=t("Request failed. Check credentials, source and service. Displayed data may be stale.","درخواست ناموفق بود. اطلاعات ورود و سرویس را بررسی کنید. داده‌ها ممکن است کهنه باشند.");}
 }
 $("#login").onsubmit=e=>{e.preventDefault();request("login",{role:$("#role").value,password:$("#password").value});$("#password").value=""};
 $("#logout").onclick=()=>request("logout",{});$("#refresh").onclick=()=>request();
 $("#lang").onclick=()=>{fa=!fa;localStorage.lang=fa?"fa":"en";locale()};
 $("#theme").onclick=()=>{theme=localStorage.theme=({system:"dark",dark:"light",light:"system"})[theme];locale()};
 matchMedia("(prefers-color-scheme: dark)").onchange=locale;
-window.onresize=render;locale();request();setInterval(()=>{if(data&&!document.hidden)request()},30000);
+window.onresize=()=>{if(!$(".editor"))render()};locale();request();setInterval(()=>{if(data&&!document.hidden&&!$(".editor"))request()},30000);
+
+fetch("/placement").then(r=>r.json()).then(ad=>placement($("#login"),ad,"login"));

@@ -1,0 +1,16 @@
+# Experimental incidents
+
+Use the private (0700) installation directory. Copy configs/alerts.toml from the same commit to alerts.toml. Run `inm-monitor alerts check` every 30 seconds. Read persisted state with `inm-monitor alerts`, acknowledge an open rule with `inm-monitor alerts ack cpu` or mute until an absolute Unix second using `inm-monitor alerts silence cpu 1800000000`. Set maintenance_until at the top level for installation maintenance. Collection and local history continue during maintenance. Delivery decisions are reconsidered on valid checks after maintenance. Stop delivery workers separately to hold already queued notices.
+
+Use 1–64 unique rule IDs. Use a new ID when changing source or semantics. Limits are inclusive. low=true reverses all comparisons. count and window (seconds) must both pass. Gaps over 120 seconds reset candidates. Missing values interrupt streaks without closing incidents. To alert on absence use missing=true with warning=1, critical=2, clear=0. Cooldown controls repeated reminders. History holds 512 transitions or reminders. Private incidents.json contains the latest readings, rule state and bounded outbox. Preserve it together with configuration. Writes use atomic replacement and an exclusive lock.
+
+The default uses local basis points (10000 equals 100%). Additional inputs:
+
+- capacity.cpu_bp, memory_bp, disk_bp, swap_bp, link_bp and connections_bp use the capacity prefix and optional capacity.toml denominators.
+- agent.NODE.age in seconds since last contact and agent.NODE.METRIC with a 120-second sample ceiling. A missing agent is not proof of host failure.
+- network=true reads config.toml. Use network.NAME.failed (1 for failure), elapsed_ms, certificate_days, loss_bp, rtt_us or jitter_us where measured. Bound total network scheduling to 30 seconds per check. Choose check frequency respecting target budgets.
+- external=true checks external.toml and exposes external.ID values. Respect source cooldowns.
+- panel=true reads panel.toml with restricted token on private stdin. panel.fetch_failed includes transport and credential errors. panel.core_up and panel.active, online, total and connections depend on upstream availability.
+- diagnosis=true evaluates evidence.toml and emits diagnosis.KIND=1 for observed findings. No finding implies no data. Never infer recovery from absent evidence.
+
+Optional top-level webhook inline table uses [pinned feed](EXTERNAL.md) settings. Set webhook=true per routed rule. Supply a separate random signing key of at least 32 characters in webhook.key (0600). Run `inm-monitor alerts send` once per worker tick. Verify X-INM-SHA256 as lowercase hex HMAC-SHA256 over exact JSON bytes. Reject old sent_at and deduplicate by installation and event sequence. Payload includes sequence, state, event and send timestamps only. Require HTTP 200 after durable acceptance. One ordered queue, at most 256 records, 32 attempts, 7 days, exponential delay capped at 30 minutes. Failed attempts retain the record. Overflow or expiration increments lost. A crash can duplicate delivery. This experimental profile lacks automatic dead-letter review, priority reservations and disk watermarks described in the full policy.

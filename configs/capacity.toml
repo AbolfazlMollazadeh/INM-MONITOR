@@ -1,0 +1,10 @@
+# Percentage thresholds for the capacity command only.
+cpu_percent = 90
+memory_percent = 90
+swap_percent = 80
+disk_percent = 90
+network_percent = 85
+connection_percent = 90
+same_host_panel = false
+# Specify interface and link_bps together only with a known full-duplex limit.
+# Specify established_limit only with a known local TCP endpoint budget.

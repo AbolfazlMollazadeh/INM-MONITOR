@@ -68,3 +68,13 @@ Use full commit IDs for actions. Resolve a release in its official repository, c
 The server now depends directly on [libc 0.2.191](https://crates.io/crates/libc/0.2.191) for O_NONBLOCK and O_NOCTTY. Standard OpenOptionsExt accepts flags without defining their target-specific values. Avoid hard-coded platform numbers. Use only constants with safe standard APIs. Remove this edge if equivalent safe standard options become available. Server maintainers must review flag portability and the upstream compiler/platform detection script on upgrades.
 
 The direct edge requests no features. Existing signal dependencies already enable default and std. No added transitive packages, build scripts, procedural macros or version changes. Rust floor 1.65, MIT OR Apache-2.0. The official registry checksum is `65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a`. See [the remediation review](PHASE_1_REMEDIATION.md) for the advisory snapshot, license checks and compiler evidence.
+
+## Local transport
+
+Server owns OpenSSL 0.10.82 and tokio-openssl 0.6.5 (Apache-2.0 OR MIT where offered, otherwise Apache-2.0), defaults off. Standard Rust lacks verified async TLS and X.509 expiry. Use the system TLS library and operator-maintained trust store. Review openssl-sys native bindings, build discovery via pkg-config, compiler tooling, foreign-types and macros on updates. Tokio adds net, process and io-util for cancellable sockets and supervised fixed helpers, bringing mio, socket2, bytes and platform bindings. Removing this boundary requires a replacement verified transport. Keep native security updates and distribution notices in the release review.
+
+The server uses rustix 1.1.6 (Apache-2.0 with LLVM exception or Apache-2.0 or MIT, std and fs only, defaults off) for a safe statvfs interface absent from std. Review linux-raw-sys, platform ABIs and filesystem semantics on upgrade. Removing it requires an equivalent reviewed free-space API.
+
+Panel readers own Serde 1.0.230 (std, derive) and serde_json 1.0.157 (std) with defaults disabled, MIT or Apache-2.0. Standard Rust has no typed JSON decoder. Review derive macros, numeric parsing, memchr, itoa and zmij on upgrade. Keep pre-parse limits, strict fields and redacted errors when replacing readers.
+
+The interim dashboard uses the distribution Python 3.10+ standard library with SQLite and OpenSSL. Its plain browser assets have no build-time npm dependencies. Browser tests in CI use Playwright 1.51.0 in a disposable environment. Neither the browser nor the test runner ships with the application. Review system libraries separately from Cargo.lock and keep the OS patched.

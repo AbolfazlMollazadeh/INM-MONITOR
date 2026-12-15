@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>INM-MONITOR</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<body><header><strong><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#1466de"/><path d="M4 17h6l4-9 5 16 3-7h6" fill="none" stroke="white" stroke-width="2.5"/></svg>INM-MONITOR</strong><div><button id="theme"></button> <button id="lang"></button> <button hidden id="logout"></button></div></header>
+<progress id="loading"></progress><p id="notice" role="status" hidden></p><p id="error" role="alert" hidden></p>
+<form id="login" hidden><small>INM-MONITOR</small><h1>Monitor. Detect. Understand.</h1><label id="roleLabel" for="role"></label><select id="role" autocomplete="username"><option value="admin"></option><option value="viewer"></option></select><label id="passwordLabel" for="password"></label><input id="password" type="password" required autocomplete="current-password"><button id="submit"></button></form>
+<div id="shell" hidden><nav></nav><main><div class="top"><h1 id="title"></h1><button id="refresh"></button></div><p id="fresh"></p><div id="view"></div></main></div>
+</body></html>

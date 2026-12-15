@@ -11,8 +11,13 @@ name = "inm-monitor"
 path = "src/main.rs"
 
 [dependencies]
+serde_json = { version = "1", default-features = false, features = ["std"] }
+serde = { version = "1", default-features = false, features = ["derive", "std"] }
+rustix = { version = "1", default-features = false, features = ["fs", "std"] }
+openssl = { version = "0.10", default-features = false }
+tokio-openssl = { version = "0.6", default-features = false }
 inm-core = { path = "../inm-core" }
-tokio = { version = "1", default-features = false, features = ["rt", "macros", "time"] }
+tokio = { version = "1", default-features = false, features = ["rt", "macros", "time", "net", "io-util", "process"] }
 signal-hook = { version = "0.4.6", default-features = false }
 libc = { version = "0.2.191", default-features = false }
 tracing = { version = "0.1", default-features = false, features = ["std"] }

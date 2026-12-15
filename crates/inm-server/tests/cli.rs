@@ -323,3 +323,13 @@ fn sustained_overflow_then_recovery() {
     assert_eq!(counter(health, "log_failed="), 0);
     stop(&mut child, "-INT");
 }
+
+#[test]
+fn local_capacity_without_a_panel() {
+    let result = invoke(&["capacity"], 0);
+    let report = String::from_utf8(result.stdout).unwrap();
+    assert!(report.contains("capacity="));
+    assert!(report.contains("panel_context=unavailable"));
+    assert!(report.contains("network status=insufficient_data"));
+    invoke(&["capacity", "/missing-inm-capacity-settings"], 2);
+}

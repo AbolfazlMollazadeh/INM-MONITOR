@@ -1,0 +1,46 @@
+name: Publish reviewed experimental RC2
+on:
+  push:
+    branches: [integration/phases-8-16]
+    paths: [.github/workflows/publish-rc2.yml]
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.repository == 'AbolfazlMollazadeh/INM-MONITOR' && github.actor == github.repository_owner && github.event.before == 'a5ead0ff577ca115ecad7d54a2f6a1cd261b07b4'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+      actions: read
+      attestations: read
+    env:
+      GH_REPO: AbolfazlMollazadeh/INM-MONITOR
+      GH_TOKEN: ${{ github.token }}
+      REV: a5ead0ff577ca115ecad7d54a2f6a1cd261b07b4
+    steps:
+      - name: Require exact CI results and immutable release assets
+        run: |
+          set -euo pipefail
+          for run in 49608122734 49608122897; do
+            test "$(gh api "repos/$GH_REPO/actions/runs/$run" --jq '[.head_sha,.status,.conclusion] | join(" ")')" = "$REV completed success"
+          done
+          gh run download 49608122897 -D assets
+          cd assets
+          for arch in amd64 arm64; do
+            file="inm-monitor-0.1.0-experimental-a5ead0ff577c-$arch.tar.gz"
+            hash=75a138c57c3b4df9eec0628ebf2578479b058bd54d7337ce367ee5b6ee99aa09
+            if [[ $arch == arm64 ]]; then hash=ea356947a54cec61fbc751b3ac4dc59b6213adc9c7d196da1bc5030d71a80540; fi
+            cp "experimental-$arch/$file" "$file"
+            printf '%s  %s\n' "$hash" "$file" > "$file.sha256"
+            sha256sum -c "$file.sha256"
+            gh attestation verify "$file" --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/candidate.yml" --source-digest "$REV"
+          done
+      - name: Publish only the validated non-stable tag
+        run: |
+          set -euo pipefail
+          cd assets
+          gh release create v0.1.0-rc.2 --target "$REV" --prerelease --latest=false \
+            --title 'INM-MONITOR v0.1.0-rc.2 · Experimental VPS trial' \
+            --notes "Private SSH-only trial. Ubuntu 22.04 glibc 2.35 hotfix. Retry under the original user to retain settings. Root setup creates an isolated inm-monitor runtime account. Verify provenance before installation. Seven aggregate readers have fixture coverage. Live panel, Telegram and production acceptance remain pending. [RC2 installer](https://github.com/$GH_REPO/blob/$GITHUB_SHA/install-rc2.sh) · [Verification](https://github.com/$GH_REPO/blob/$REV/docs/CANDIDATE.md) · [فارسی](https://github.com/$GH_REPO/blob/$REV/docs/INSTALL.fa.md)" \
+            ./*.tar.gz ./*.sha256

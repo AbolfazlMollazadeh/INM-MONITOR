@@ -1,6 +1,6 @@
 # Delivery sequence
 
-Phase 0 is merged. Phase 1 is in local remediation following independent audit. Independent regression review, publication and acceptance remain pending. Each phase requires explicit approval before starting and evidence for its exit criteria before closing.
+The experimental branch includes a private dashboard, local and distributed collection, selected aggregate adapters, alerts, private delivery, sponsorship and status pages. Remaining production gates are recorded in [validation](docs/PHASE_15.md).
 
 | Phase | Scope | Exit evidence |
 |---|---|---|

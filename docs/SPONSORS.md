@@ -1,0 +1,7 @@
+# Sponsorship · حمایت مالی
+
+Disabled by default. As administrator open Sponsorship, set rotation in seconds (30–86400), choose optional aggregate counting and enable. Expand Add sponsor and supply a lowercase slug, HTTPS destination, name, Unix start (inclusive) and end (exclusive), priority 0–999 and comma-separated placements from dashboard, sidebar, footer, login, public. Only the highest eligible priority rotates. Save an existing campaign to replace it under the same ID. Login and public exposure require careful review of visible fields. Do not include private data.
+
+Place optional media in the private media directory with lowercase alphanumeric or hyphenated filenames ending in .png. Use non-interlaced RGB or RGBA 8-bit PNG, 32–1200 by 24–400, up to 128 KiB, without ancillary chunks. No remote images or SVG. Impressions count authenticated renders once per placement and campaign per page load. Browsers can misreport counts. No visitor IDs are stored. No third-party scripts or automatic sponsor requests.
+
+حمایت مالی پیش‌فرض خاموش است. در صفحه حمایت مالی با دسترسی مدیر، چرخش و آمار اختیاری را تنظیم کنید. برای هر حامی شناسه لاتین کوچک، نام، مقصد امن، زمان شروع و پایان یونیکس و اولویت را وارد کنید. مکان‌ها را با ویرگول انگلیسی جدا کنید. تصویر تنها از پوشه خصوصی media با قالب PNG بدون داده اضافی پذیرفته می‌شود. هیچ داده خصوصی را در محتوای حامی وارد نکنید. آمار تجمیعی و تقریبی است.

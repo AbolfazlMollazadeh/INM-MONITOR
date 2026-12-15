@@ -6,11 +6,18 @@ from pathlib import Path
 import platform
 import statistics
 import subprocess
+import tempfile
 import time
 
-binary = Path("target/release/inm-monitor")
+# cargo test --release can replace the normal executable with test features.
+build = tempfile.TemporaryDirectory(prefix="inm-smoke-")
+subprocess.run(
+    ["cargo", "build", "--release", "--workspace", "--locked", "--target-dir", build.name],
+    check=True, timeout=600,
+)
+binary = Path(build.name) / "release/inm-monitor"
 print(platform.platform(), "bytes", binary.stat().st_size)
-print("sha256", hashlib.sha256(binary.read_bytes()).hexdigest())
+print("sha256", hashlib.sha256(binary.read_bytes()).hexdigest(), flush=True)
 print("affinity", len(os.sched_getaffinity(0)), "ticks/s", os.sysconf("SC_CLK_TCK"))
 for name in ("cpu.max", "memory.current", "memory.max"):
     path = Path("/sys/fs/cgroup") / name
@@ -47,7 +54,8 @@ try:
     print("seconds", elapsed, "samples", len(rss), "threads", sorted(set(threads)))
     print("RSS KiB min/mean/max", min(rss), statistics.mean(rss), max(rss))
     print("FD first/min/max/last", fds[0], min(fds), max(fds), fds[-1])
-    print("HWM KiB", max(hwm, default=None))
+    print("HWM KiB max observed", max(hwm, default=None),
+          "decreases", sum(b < a for a, b in zip(hwm, hwm[1:])))
     print("CPU ticks", delta, "percent", 100 * delta / os.sysconf("SC_CLK_TCK") / elapsed)
     before = time.monotonic()
     process.terminate()

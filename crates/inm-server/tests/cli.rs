@@ -1,69 +1,16 @@
 #![forbid(unsafe_code)]
+mod support;
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, Read, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt, symlink},
+    io::{self, Read},
+    os::unix::fs::{OpenOptionsExt, symlink},
     path::PathBuf,
-    process::{Child, Command, ExitStatus, Output, Stdio},
-    sync::{
-        atomic::{AtomicUsize, Ordering},
-        mpsc,
-    },
+    process::{Command, Output, Stdio},
+    sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
-
-const LIMIT: Duration = Duration::from_secs(5);
-
-struct Service(Child);
-impl Service {
-    fn spawn(cmd: &mut Command) -> Self {
-        Self(cmd.spawn().unwrap())
-    }
-    fn wait(&mut self, limit: Duration) -> Option<ExitStatus> {
-        let until = Instant::now() + limit;
-        loop {
-            if let Some(status) = self.0.try_wait().unwrap() {
-                return Some(status);
-            }
-            if Instant::now() >= until {
-                return None;
-            }
-            thread::sleep(Duration::from_millis(5));
-        }
-    }
-    fn signal(&mut self, signal: &str) {
-        assert!(self.0.try_wait().unwrap().is_none());
-        utility("kill", &[signal, &self.0.id().to_string()]);
-    }
-}
-impl Drop for Service {
-    fn drop(&mut self) {
-        if !matches!(self.0.try_wait(), Ok(Some(_))) {
-            let _ = self.0.kill();
-            let until = Instant::now() + LIMIT;
-            loop {
-                if matches!(self.0.try_wait(), Ok(Some(_))) {
-                    return;
-                }
-                if Instant::now() >= until {
-                    let _ = writeln!(io::stderr(), "child cleanup deadline exceeded");
-                    return;
-                }
-                thread::sleep(Duration::from_millis(5));
-            }
-        }
-    }
-}
-fn utility(name: &str, args: &[&str]) {
-    let mut child = Service::spawn(
-        Command::new(name)
-            .args(args)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null()),
-    );
-    assert!(child.wait(LIMIT).unwrap().success());
-}
+use support::*;
 fn command() -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_inm-monitor"));
     cmd.env_clear();
@@ -149,75 +96,6 @@ fn doctor_checks_local_runtime() {
     assert!(s.contains("scope=local-runtime") && s.contains("signals=ready timer=ready"));
 }
 
-struct Temp(PathBuf);
-impl Temp {
-    fn new() -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let path = std::env::temp_dir().join(format!(
-            "inm-test-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
-        Self(path)
-    }
-    fn pipe(&self) -> (File, File, File) {
-        let path = self.0.join("pipe");
-        utility("mkfifo", &[path.to_str().unwrap()]);
-        let r = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK)
-            .open(&path)
-            .unwrap();
-        let fill = OpenOptions::new()
-            .write(true)
-            .custom_flags(libc::O_NONBLOCK)
-            .open(&path)
-            .unwrap();
-        let w = OpenOptions::new().write(true).open(path).unwrap();
-        (r, fill, w)
-    }
-}
-impl Drop for Temp {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-fn fill(pipe: &mut File) {
-    for size in [4096, 1] {
-        let bytes = [0; 4096];
-        let until = Instant::now() + LIMIT;
-        loop {
-            assert!(Instant::now() < until);
-            match pipe.write(&bytes[..size]) {
-                Ok(n) => assert!(n > 0),
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
-                Err(e) => panic!("{e}"),
-            }
-        }
-    }
-}
-fn read_until(reader: &mut File, needle: &str) -> String {
-    let until = Instant::now() + LIMIT;
-    let mut output = Vec::new();
-    let mut bytes = [0; 4096];
-    while Instant::now() < until && output.len() < 1024 * 1024 {
-        match reader.read(&mut bytes) {
-            Ok(0) => break,
-            Ok(n) => {
-                output.extend_from_slice(&bytes[..n]);
-                if output.windows(needle.len()).any(|s| s == needle.as_bytes()) {
-                    return String::from_utf8(output).unwrap();
-                }
-            }
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                thread::sleep(Duration::from_millis(5))
-            }
-            Err(e) => panic!("{e}"),
-        }
-    }
-    panic!("missing event {needle}")
-}
 fn service(stderr: File) -> Service {
     Service::spawn(
         command()
@@ -232,16 +110,6 @@ fn service(stderr: File) -> Service {
             ])
             .stderr(stderr),
     )
-}
-fn stop(child: &mut Service, sig: &str) {
-    let start = Instant::now();
-    child.signal(sig);
-    let status = child
-        .wait(Duration::from_millis(1600))
-        .expect("shutdown timed out");
-    assert_eq!(status.code(), Some(0));
-    assert!(start.elapsed() < Duration::from_millis(1700));
-    assert!(!PathBuf::from(format!("/proc/{}", child.0.id())).exists());
 }
 #[test]
 fn linux_signals_stop_service() {
@@ -398,22 +266,33 @@ fn counter(line: &str, key: &str) -> u64 {
 fn disconnected_reader_recovery_counts_failures() {
     let dir = Temp::new();
     let (reader, _filler, w) = dir.pipe();
-    let mut child = service(w);
     drop(reader);
+    let mut child = service(w);
     assert!(child.wait(Duration::from_millis(2200)).is_none());
     let mut r = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NONBLOCK)
         .open(dir.0.join("pipe"))
         .unwrap();
-    let logs = read_until(&mut r, "state=Running");
-    let health = logs
-        .lines()
-        .find(|line| line.contains("log_failed="))
-        .unwrap();
-    assert!(counter(health, "log_failed=") > 0);
-    assert!(counter(health, "successful=") >= 2);
-    stop(&mut child, "-TERM");
+    let until = Instant::now() + LIMIT;
+    let mut previous = None;
+    loop {
+        assert!(Instant::now() < until);
+        let logs = read_until(&mut r, "log_failed=");
+        for line in logs
+            .lines()
+            .filter(|l| l.contains("state=Running") && l.contains("successful="))
+        {
+            if counter(line, "log_failed=") > 0 && counter(line, "successful=") >= 2 {
+                let count = counter(line, "successful=");
+                if previous.is_some_and(|prev| count > prev) {
+                    stop(&mut child, "-TERM");
+                    return;
+                }
+                previous = Some(count);
+            }
+        }
+    }
 }
 
 #[test]

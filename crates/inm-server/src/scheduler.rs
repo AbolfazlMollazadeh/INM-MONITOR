@@ -131,6 +131,8 @@ impl Scheduler {
             outstanding = self.running.len(),
             pending=self.tasks.iter().filter(|t|t.pending.is_some()).count(),
             discarded=self.counts.discarded,
+            panics=HEALTH.panics.load(Relaxed),
+            log_worker_lost=HEALTH.worker_lost.load(Relaxed),
             log_dropped=HEALTH.dropped.load(Relaxed),
             log_failed=HEALTH.failed.load(Relaxed),
             log_delivered=HEALTH.delivered.load(Relaxed),
@@ -208,7 +210,16 @@ impl Scheduler {
                 let outcome = if Instant::now() >= end {
                     Err(Failure::Timeout)
                 } else {
-                    timeout_at(end, job(id, start))
+                    // Include construction and polling in the unwind boundary.
+                    // A panicked future is never polled again.
+                    let mut work = std::pin::pin!(async move { job(id, start).await });
+                    let isolated = std::future::poll_fn(|cx| {
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            work.as_mut().poll(cx)
+                        }))
+                        .unwrap_or(std::task::Poll::Ready(Err(Failure::Internal)))
+                    });
+                    timeout_at(end, isolated)
                         .await
                         .unwrap_or(Err(Failure::Timeout))
                 };
@@ -804,5 +815,109 @@ mod regression {
             }
             reconcile(&s, 1);
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn panic_completion_deadline() {
+        fn exploding(_: u64, _: Instant) -> JobFuture {
+            Box::pin(async {
+                sleep(Duration::from_millis(750)).await;
+                panic!("fixture")
+            })
+        }
+        fn construction(_: u64, _: Instant) -> JobFuture {
+            panic!("fixture")
+        }
+        for (job, ms) in [
+            (construction as Job, 0),
+            (exploding, 999),
+            (exploding, 1000),
+            (exploding, 1001),
+        ] {
+            let mut s = fixture();
+            s.register("panic", 4 * S, S, job).unwrap();
+            s.dispatch(s.start);
+            tokio::task::yield_now().await;
+            advance(Duration::from_millis(ms)).await;
+            let done = s.running.join_next_with_id().await.unwrap();
+            assert_eq!(
+                done.as_ref().unwrap().1.0 - s.start,
+                Duration::from_millis(ms)
+            );
+            s.finish(done);
+            let late = u64::from(ms >= 1000);
+            assert_eq!((s.counts.failed, s.counts.timed_out), (1 - late, late));
+            reconcile(&s, 1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod combined {
+    use super::*;
+    use crate::{logging, support::*};
+    use std::{env, io::Write, process::Command};
+
+    #[test]
+    fn panic_with_full_stderr() {
+        const CHILD: &str = "INM_PANIC_TEST_CHILD";
+        if env::var_os(CHILD).is_none() {
+            let blocked = Temp::new();
+            let (_undrained, mut filler, stderr) = blocked.pipe();
+            fill(&mut filler);
+            let handshake = Temp::new();
+            let (mut reader, _writer, stdout) = handshake.pipe();
+            let mut child = Service::spawn(
+                Command::new(env::current_exe().unwrap())
+                    .args([
+                        "--exact",
+                        "scheduler::combined::panic_with_full_stderr",
+                        "--nocapture",
+                    ])
+                    .env_clear()
+                    .env(CHILD, "1")
+                    .stderr(stderr)
+                    .stdout(stdout),
+            );
+            read_until(&mut reader, "panic-accounted");
+            let start = Instant::now();
+            stop(&mut child, "-TERM");
+            println!("blocked panic shutdown {:?}", start.elapsed());
+            return;
+        }
+
+        // Change global state only inside the isolated child.
+        logging::install_panic_policy();
+        let (mut sink, worker) = logging::start().unwrap();
+        sink.write_all(b"blocked").unwrap();
+        fn panic_job(_: u64, _: Instant) -> JobFuture {
+            Box::pin(async { panic!("fixture") })
+        }
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let mut s = tests::fixture();
+            s.shutdown = Duration::from_secs(1);
+            let stop = s.stop.clone();
+            signal_hook::flag::register(signal_hook::consts::SIGTERM, stop.clone()).unwrap();
+            s.register("panic", Duration::from_secs(60), s.shutdown, panic_job)
+                .unwrap();
+            s.dispatch(Instant::now());
+            let result = s.running.join_next_with_id().await.unwrap();
+            s.finish(result);
+            assert_eq!(s.counts.failed, 1);
+            assert_eq!(s.last_error, Some(Failure::Internal));
+            assert_eq!(HEALTH.panics.load(Relaxed), 1);
+            assert_eq!(HEALTH.outstanding.load(Relaxed), 1);
+            println!("panic-accounted");
+            s.run(Duration::from_secs(1), crate::wait_for_stop(stop))
+                .await
+                .unwrap();
+            assert_eq!(s.state, State::Stopped);
+        });
+        drop(sink);
+        logging::finish(worker);
     }
 }

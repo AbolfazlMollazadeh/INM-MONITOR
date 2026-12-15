@@ -3,6 +3,9 @@ mod config;
 mod host;
 mod logging;
 mod scheduler;
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+mod support;
 
 use config::Config;
 use host::Host;
@@ -82,14 +85,14 @@ async fn engine(config: Config, host: Host, start: Instant, doctor: bool) -> Res
     let mut scheduler = Scheduler::new(&config, start, !host.complete());
     scheduler.register("process.uptime", config.health, config.deadline, uptime)?;
     scheduler.stop = Arc::clone(&stop);
-    scheduler
-        .run(config.health, async move {
-            while !stop.load(Ordering::Relaxed) {
-                tokio::time::sleep(Duration::from_millis(200)).await;
-            }
-            Ok(())
-        })
-        .await
+    scheduler.run(config.health, wait_for_stop(stop)).await
+}
+
+async fn wait_for_stop(stop: Arc<AtomicBool>) -> Result<()> {
+    while !stop.load(Ordering::Relaxed) {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    Ok(())
 }
 
 fn cli(sink: &logging::Sink) -> std::result::Result<(), (u8, &'static str)> {
@@ -148,6 +151,7 @@ fn cli(sink: &logging::Sink) -> std::result::Result<(), (u8, &'static str)> {
 }
 
 fn main() -> ExitCode {
+    logging::install_panic_policy();
     let Ok((mut sink, worker)) = logging::start() else {
         return ExitCode::FAILURE;
     };

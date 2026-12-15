@@ -9,6 +9,14 @@
 
 با کاربر عادی اختصاصی و ابزارهای Bash و curl و tar اجرا کنید. این بسته مربوط به RC1 با پنج خواننده آزمایشی است و تغییرات بعدی شاخه را ندارد. برای اطمینان بیشتر گواهی ساخت را بررسی کنید.
 
+### نصب سریع
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/AbolfazlMollazadeh/INM-MONITOR/5c6b5926d26e8770b55767874e9d6e319e124679/install-rc1.sh) standalone fa
+```
+
+### روش دستی با بررسی هش
+
 ```bash
 (
   set -eu

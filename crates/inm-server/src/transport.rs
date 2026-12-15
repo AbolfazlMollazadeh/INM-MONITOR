@@ -825,3 +825,31 @@ async fn feed_limits() {
         assert!(report_body(raw.as_bytes()).await.is_err());
     }
 }
+
+impl Feed {
+    /// One pinned JSON POST, shared by private notification destinations.
+    pub async fn post(&self, body: &[u8], signature: Option<&str>) -> Result<String> {
+        let grant = self.validate()?;
+        if body.len() > 16384 {
+            return Err(Error::Limit);
+        }
+        let extra = match signature {
+            Some(s) if s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()) => {
+                format!("X-INM-SHA256: {s}\r\n")
+            }
+            None => String::new(),
+            _ => return Err(Error::Local),
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(8),async{
+ let stream=TcpStream::connect(grant.address()).await.map_err(|_|Error::Connect)?;
+ if stream.peer_addr().ok()!=Some(grant.address()){return Err(Error::Connect);}
+ let ssl=tls()?.configure().and_then(|cfg|cfg.into_ssl(grant.host())).map_err(|_|Error::Tls)?;
+ let mut socket=tokio_openssl::SslStream::new(ssl,stream).map_err(|_|Error::Tls)?;
+ Pin::new(&mut socket).connect().await.map_err(|_|Error::Tls)?;
+ let req=format!("POST {} HTTP/1.0\r\nHost: {}:{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n",self.path,grant.host(),self.port,body.len());
+ socket.write_all(req.as_bytes()).await.map_err(|_|Error::Protocol)?;
+ socket.write_all(body).await.map_err(|_|Error::Protocol)?;
+ report_body(socket).await
+ }).await.unwrap_or(Err(Error::Timeout))
+    }
+}

@@ -322,7 +322,7 @@ impl Rate {
         true
     }
 }
-pub fn check(path: &str) -> R<()> {
+pub fn collect(path: &str, out: &mut impl Write) -> R<()> {
     wire::private()?;
     let cfg: Settings = toml::from_str(&config::read_text(path.as_ref())?)?;
     let mut ids = BTreeSet::new();
@@ -366,7 +366,7 @@ pub fn check(path: &str) -> R<()> {
         };
         ok &= sample.is_some();
         writeln!(
-            std::io::stdout(),
+            out,
             "{}",
             serde_json::json!({"source":id,"kind":source.kind,"origin":if source.file.is_some(){"snapshot"}else if source.feed.is_some(){"https"}else{"local_tool"},"status":status,"sample":sample,"checked_at":wire::now()?,"next_check":limits[id].next})
         )?;

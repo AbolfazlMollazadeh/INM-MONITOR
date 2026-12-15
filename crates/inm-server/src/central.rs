@@ -456,6 +456,35 @@ fn assess(reg: &Registry, text: &str, now: u64, out: &mut impl Write) -> R<()> {
     Ok(())
 }
 
+pub fn metrics(now: u64) -> R<std::collections::BTreeMap<String, Option<f64>>> {
+    let mut values = BTreeMap::new();
+    for (id, n) in read()? {
+        if n.fingerprint.is_none() {
+            continue;
+        }
+        values.insert(
+            format!("agent.{id}.age"),
+            now.checked_sub(n.last)
+                .filter(|_| n.last != 0)
+                .map(|v| v as f64),
+        );
+        if let Some(b) = n.current {
+            for s in b.observations {
+                if values.len() >= 4096 {
+                    break;
+                }
+                values.insert(
+                    format!("agent.{id}.{}", s.metric),
+                    s.value
+                        .filter(|_| now.checked_sub(s.at).is_some_and(|age| age <= 120))
+                        .map(|n| n as f64),
+                );
+            }
+        }
+    }
+    Ok(values)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

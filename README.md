@@ -22,7 +22,7 @@ Run inm-monitor interactively for the bilingual menu. Select 14 to switch langua
 
 **Experimental commands** include explicit outbound monitoring, Linux snapshots, evidence-file diagnosis, two [fixture-tested aggregate readers](docs/PANEL_COMPATIBILITY.md) and local capacity checks. See the [temporary VPS trial](docs/LOCAL_CHECKS.md#temporary-vps-trial). No live panel compatibility is claimed.
 
-**Planned** alerts, dashboard, production installer and public pages remain unavailable.
+[Experimental alerts](docs/INCIDENTS.md) are available. The dashboard, production installer and public pages remain unavailable.
 
 ## Build and test
 

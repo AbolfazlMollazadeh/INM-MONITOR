@@ -76,7 +76,7 @@ fn ratio(n: u64, d: u64) -> Option<u64> {
         .try_into()
         .ok()
 }
-fn readings(s: &Values, c: &Limits) -> [Option<u64>; 6] {
+pub fn readings(s: &Values, c: &Limits) -> [Option<u64>; 6] {
     let get = |key: &str| s.get(key).copied().flatten();
     let link = c.interface.as_ref().and_then(|name| {
         let rx = get(&format!("interface.{name}.rx_bps"))?;

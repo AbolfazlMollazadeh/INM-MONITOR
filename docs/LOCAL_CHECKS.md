@@ -25,3 +25,11 @@ The operator explicitly pins each literal address, protocol and port. Set allow_
 ## Build and ownership
 
 Linux builds require pkg-config, OpenSSL development headers, linker and CA roots. The server owns typed targets and injects bounded closures in place of static function pointers. The network module consumes only transport operations. Security issues immutable endpoint grants. Transport owns sockets, TLS and diagnostic execution. Core has no dependencies. The Linux tests use ephemeral loopback sockets and an ephemeral certificate. Denied loopback makes these tests fail.
+
+## Local infrastructure
+
+Run `inm-monitor snapshot` for one read-only diagnostic. Run on the main host for host visibility. Inside a container, procfs, network namespace, root filesystem and cgroup views may differ. The CLI performs synchronous local reads outside the scheduler. Use a trusted local Linux mount namespace. Kernel filesystem calls have no universal wall-clock bound.
+
+CPU and interface deltas use a roughly 250 ms sample. Busy excludes idle, steal and iowait. Basis points (bp) divide by 100 for percent. A decreasing counter, zero denominator or unavailable input invalidates the dependent value. Compare counters only within one boot, namespace and device lifetime. A device replaced under the same name within the sample can invalidate rates. Do not aggregate virtual links, block devices or partitions. Disk sectors are kernel 512-byte units. Root utilization uses free blocks and reports nonprivileged available space separately. RAM usage uses MemAvailable. Swap without capacity has no usage percentage.
+
+Read at most 256 KiB per proc file and expose up to 128 devices per class. TCP state counts are namespace-scoped proc table snapshots, separate from the planned complete socket diagnostic dump. UDP socket gauges and datagram counters remain independent. Missing or oversized sources invalidate the corresponding summaries. Counts include no VPN identity inference. The snapshot reports age over five seconds as stale. FD usage includes the enumeration descriptor. The optional fixed systemctl query reports multi-user.target activity on systems with a local manager socket. Socket presence alone does not establish Docker or systemd health. No container API access or process arguments.

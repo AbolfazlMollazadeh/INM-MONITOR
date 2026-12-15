@@ -3,8 +3,12 @@
 **Monitor. Detect. Understand.**
 [Optional external checks and report imports](docs/EXTERNAL.md) · [Private dashboard](docs/DASHBOARD.md) · [Telegram](docs/TELEGRAM.md)
 
+![Live local overview](docs/screenshots/overview.png)
 
-An independent open-source project in the INMAPP ecosystem for network and infrastructure intelligence. The planned Rust platform combines local Linux measurements with optional VPN panel summaries and distributed observations to help operators investigate outages and capacity pressure.
+[Private web installation](docs/INSTALL.md#private-web-trial) · [Compatibility](docs/PANEL_COMPATIBILITY.md) · [Validation limits](docs/PHASE_15.md)
+
+
+An independent open-source project in the INMAPP ecosystem for network and infrastructure intelligence. The experimental Rust platform combines local Linux measurements with optional VPN panel summaries and distributed observations to help operators investigate outages and capacity pressure.
 
 **Experimental development branch.** See [local checks](docs/LOCAL_CHECKS.md) for outbound configuration and build prerequisites. The Linux executable validates configuration, checks local prerequisites, schedules process uptime observations and reports internal health. Standalone is the default. No separate agent is required. Read-only panel summaries expose only reported API metrics.
 
@@ -20,9 +24,9 @@ Run inm-monitor interactively for the bilingual menu. Select 14 to switch langua
 
 **Verified locally** on x86_64 Linux with stable Rust and Rust 1.85.0. See the [core engine guide](docs/CORE_ENGINE.md) for test evidence, the idle smoke measurement and limitations. Hosted CI evidence for Phase 0 does not cover this branch.
 
-**Experimental commands** include explicit outbound monitoring, Linux snapshots, evidence-file diagnosis, two [fixture-tested aggregate readers](docs/PANEL_COMPATIBILITY.md) and local capacity checks. See the [temporary VPS trial](docs/LOCAL_CHECKS.md#temporary-vps-trial). No live panel compatibility is claimed.
+**Experimental commands** include explicit outbound monitoring, Linux snapshots, evidence-file diagnosis, five [fixture-tested aggregate readers](docs/PANEL_COMPATIBILITY.md) and local capacity checks. See the [temporary VPS trial](docs/LOCAL_CHECKS.md#temporary-vps-trial). No live panel compatibility is claimed.
 
-[Experimental alerts](docs/INCIDENTS.md) are available. The production installer and public pages remain unavailable.
+[Experimental alerts](docs/INCIDENTS.md) are available. [Public status](docs/PUBLIC.md) and [sponsorship](docs/SPONSORS.md) require opt-in.
 
 ## Build and test
 

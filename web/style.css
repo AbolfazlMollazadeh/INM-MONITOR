@@ -36,3 +36,32 @@ aside img.logo{max-width:56px}
 .primary{background:#1466de;color:white;align-self:end}
 details{padding:14px 0;border-top:1px solid var(--line)}
 summary{cursor:pointer;color:var(--accent)}
+nav svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+nav button{display:flex;align-items:center;gap:12px;padding:10px 15px;font-weight:500;font-size:14px}
+nav button.active{font-weight:680}
+header{padding-block:14px;box-shadow:0 2px 6px #07163804}
+:root{--accent:#1258cb;--bg:#f4f7fc;--soft:#dfebff}
+:root[data-theme=dark]{--bg:#0a1221;--card:#111e33;--soft:#19335a;--accent:#8bbcff}
+body{font-family:Inter,"Segoe UI",Tahoma,system-ui,sans-serif}
+html[dir=rtl] body{font-family:Tahoma,system-ui,sans-serif}
+#shell{padding-inline:1.5%}
+h1{font-weight:710;letter-spacing:-.03em}
+h2{font-size:18px;margin-bottom:8px}
+.grid article{position:relative;padding:18px 20px;box-shadow:0 4px 14px #132f5f05}
+.grid article.selected{border-color:var(--accent)}
+article button{position:absolute;inset-inline-end:10px;top:11px;color:var(--accent);border:0;font-size:12px;padding:6px}
+article b{letter-spacing:-.04em;font-size:30px}
+article progress{display:block;width:100%;height:6px;border-radius:20px;overflow:hidden;border:0;background:var(--line)}
+article progress::-webkit-progress-bar{background:var(--line)}
+article progress::-webkit-progress-value{background:var(--accent);border-radius:20px}
+article:nth-child(2) progress::-webkit-progress-value{background:#0baa98}
+article:nth-child(3) progress::-webkit-progress-value{background:#9372e9}
+article:nth-child(4) progress::-webkit-progress-value{background:#e8a345}
+#fresh{font-size:14px;margin-bottom:22px}
+canvas{margin-top:12px}
+textarea,pre{font:14px/1.6 monospace;white-space:pre-wrap;overflow-wrap:anywhere;direction:ltr}
+textarea{width:100%;height:320px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:16px}
+#loading{position:fixed;inset:0;width:100%;height:3px;z-index:5}
+#notice{position:fixed;inset-inline-end:30px;bottom:15px;background:#046751;border-radius:9px;color:white;padding:12px;z-index:4}
+#login{box-shadow:0 16px 70px #21426e15;border-top:4px solid var(--accent)}
+@media(max-width:540px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.grid article{padding:14px}article button{position:static;padding:3px 0}article b{font-size:24px}#shell{padding:0}select{max-width:100%}}

@@ -1,6 +1,6 @@
 # Delivery sequence
 
-Phase 0 is merged. The experimental branch includes standalone monitoring, distributed agents and optional external checks. Production acceptance is pending.
+The experimental branch includes a private dashboard, local and distributed collection, selected aggregate adapters, alerts, private delivery, sponsorship and status pages. Remaining production gates are recorded in [validation](docs/PHASE_15.md).
 
 | Phase | Scope | Exit evidence |
 |---|---|---|

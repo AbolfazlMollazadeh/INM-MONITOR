@@ -76,3 +76,5 @@ Server owns OpenSSL 0.10.82 and tokio-openssl 0.6.5 (Apache-2.0 OR MIT where off
 The server uses rustix 1.1.6 (Apache-2.0 with LLVM exception or Apache-2.0 or MIT, std and fs only, defaults off) for a safe statvfs interface absent from std. Review linux-raw-sys, platform ABIs and filesystem semantics on upgrade. Removing it requires an equivalent reviewed free-space API.
 
 Panel readers own Serde 1.0.230 (std, derive) and serde_json 1.0.157 (std) with defaults disabled, MIT or Apache-2.0. Standard Rust has no typed JSON decoder. Review derive macros, numeric parsing, memchr, itoa and zmij on upgrade. Keep pre-parse limits, strict fields and redacted errors when replacing readers.
+
+The interim dashboard uses the distribution Python 3.10+ standard library with SQLite and OpenSSL. Its plain browser assets have no build-time npm dependencies. Browser tests in CI use Playwright 1.51.0 in a disposable environment. Neither the browser nor the test runner ships with the application. Review system libraries separately from Cargo.lock and keep the OS patched.

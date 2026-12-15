@@ -22,6 +22,9 @@ pub struct Aggregate {
     pub disabled: Option<u64>,
     pub expired: Option<u64>,
     pub online: Option<u64>,
+    pub seen_2m: Option<u64>,
+    pub reported_online: Option<u64>,
+    pub online_nodes: Option<u64>,
     pub seen_24h: Option<u64>,
     pub incoming_bytes: Option<u64>,
     pub outgoing_bytes: Option<u64>,
@@ -98,6 +101,108 @@ impl Reader for Generic {
     }
 }
 
+struct Pasarguard;
+struct Marzneshin;
+struct Remnawave;
+
+impl Reader for Pasarguard {
+    fn normalize(&self, bytes: &[u8]) -> Result<Aggregate> {
+        let row: serde_json::Value =
+            serde_json::from_slice(bytes).map_err(|_| "invalid response")?;
+        let known = [
+            "version",
+            "uptime_seconds",
+            "mem_total",
+            "mem_used",
+            "disk_total",
+            "disk_used",
+            "cpu_cores",
+            "cpu_usage",
+            "total_user",
+            "online_users",
+            "active_users",
+            "on_hold_users",
+            "disabled_users",
+            "expired_users",
+            "limited_users",
+            "incoming_bandwidth",
+            "outgoing_bandwidth",
+        ];
+        if row["version"] != "5.6.0"
+            || !row
+                .as_object()
+                .is_some_and(|o| o.keys().all(|k| known.contains(&k.as_str())))
+        {
+            return Err("unknown Pasarguard schema");
+        }
+        let count = |key: &str| row[key].as_u64().ok_or("missing count");
+        Ok(Aggregate {
+            panel_version: Some([5, 6, 0]),
+            total: Some(count("total_user")?),
+            active: Some(count("active_users")?),
+            disabled: Some(count("disabled_users")?),
+            expired: Some(count("expired_users")?),
+            seen_2m: Some(count("online_users")?),
+            ..Default::default()
+        })
+    }
+}
+impl Reader for Marzneshin {
+    fn normalize(&self, bytes: &[u8]) -> Result<Aggregate> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Stats {
+            total: u64,
+            active: u64,
+            expired: u64,
+            online: u64,
+            #[serde(rename = "on_hold")]
+            _hold: u64,
+            #[serde(rename = "limited")]
+            _limited: u64,
+        }
+        let s: Stats = serde_json::from_slice(bytes).map_err(|_| "unsupported user summary")?;
+        Ok(Aggregate {
+            total: Some(s.total),
+            active: Some(s.active),
+            expired: Some(s.expired),
+            reported_online: Some(s.online),
+            ..Default::default()
+        })
+    }
+}
+impl Reader for Remnawave {
+    fn normalize(&self, bytes: &[u8]) -> Result<Aggregate> {
+        let v: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| "invalid summary")?;
+        let s = &v["response"];
+        let counts = &s["users"]["statusCounts"];
+        let count = |key: &str| counts[key].as_u64().ok_or("invalid status");
+        if !s.as_object().is_some_and(|o| {
+            o.keys().all(|k| {
+                matches!(
+                    k.as_str(),
+                    "users" | "cpu" | "memory" | "uptime" | "timestamp" | "onlineStats" | "nodes"
+                )
+            })
+        }) {
+            return Err("unknown statistics schema");
+        }
+        Ok(Aggregate {
+            total: Some(s["users"]["totalUsers"].as_u64().ok_or("missing total")?),
+            active: Some(count("ACTIVE")?),
+            expired: Some(count("EXPIRED")?),
+            disabled: Some(count("DISABLED")?),
+            online: Some(
+                s["onlineStats"]["onlineNow"]
+                    .as_u64()
+                    .ok_or("missing online")?,
+            ),
+            online_nodes: s["nodes"]["totalOnline"].as_u64(),
+            ..Default::default()
+        })
+    }
+}
+
 pub fn fetch(path: &str) -> Result<Aggregate> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -112,6 +217,9 @@ pub fn fetch(path: &str) -> Result<Aggregate> {
     let text = crate::config::read_text(path.as_ref())?;
     let cfg: Settings = toml::from_str(&text).map_err(|_| "invalid panel settings")?;
     let (reader, path): (&dyn Reader, &str) = match (cfg.adapter.as_str(), cfg.path.as_deref()) {
+        ("pasarguard-5.6.0", None) => (&Pasarguard, "/api/system"),
+        ("marzneshin-0.1.0", None) => (&Marzneshin, "/api/system/stats/users"),
+        ("remnawave-3.4.11", None) => (&Remnawave, "/api/system/stats"),
         ("marzban-0.8.4", None) => (&Marzban, "/api/system"),
         ("aggregate-v1", Some(path)) => (&Generic, path),
         _ => return Err("unsupported adapter or path"),
@@ -154,6 +262,23 @@ pub fn fetch(path: &str) -> Result<Aggregate> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn three_stats_contracts() {
+        let r=Pasarguard.normalize(br#"{"version":"5.6.0","total_user":8,"active_users":4,"expired_users":0,"online_users":2,"disabled_users":1}"#).unwrap();
+        assert_eq!((r.total, r.online, r.seen_2m), (Some(8), None, Some(2)));
+        let r = Marzneshin
+            .normalize(br#"{"total":5,"active":4,"expired":0,"online":3,"limited":0,"on_hold":0}"#)
+            .unwrap();
+        assert_eq!((r.reported_online, r.online), (Some(3), None));
+        let r=Remnawave.normalize(br#"{"response":{"users":{"totalUsers":7,"statusCounts":{"ACTIVE":5,"DISABLED":1,"EXPIRED":0,"LIMITED":1}},"onlineStats":{"onlineNow":3},"nodes":{"totalOnline":1}}}"#).unwrap();
+        assert_eq!(
+            (r.total, r.online, r.online_nodes),
+            (Some(7), Some(3), Some(1))
+        );
+        for reader in [&Remnawave as &dyn Reader, &Pasarguard, &Marzneshin] {
+            assert!(reader.normalize(br#"{"users":[]}"#).is_err());
+        }
+    }
     #[test]
     fn aggregate_only() {
         let fixture = r#"{"version":"0.8.4","total_user":12,"users_active":7,"users_disabled":1,"users_expired":2,"online_users":4,"incoming_bandwidth":0,"outgoing_bandwidth":42,"cpu_usage":1.5}"#;

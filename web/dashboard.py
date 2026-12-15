@@ -302,9 +302,94 @@ def account(role):
     print("Account saved. Start or restart the dashboard.")
 
 
-def run(*args, timeout=50):
+# Credentials are never returned by the configuration API. Panel tokens expire on restart.
+PANEL = None
+ADMIN_IO = threading.Lock()
+LAST_TEST = {}
+
+def bounded_text(path):
+    if not Path(path).exists():
+        return ""
+    with open(path,encoding="utf-8") as f:
+        return f.read(16384)
+
+def control(path, data):
+    global PANEL
+    import tempfile
+    if path == "/panel":
+        if data.get("remove"):
+            PANEL=None
+            Path("panel.toml").unlink(missing_ok=True)
+            return
+        names=("host","adapter","ip","port","allow_private")
+        if data["adapter"]=="aggregate-v1":
+            names+=("path",)
+        raw="".join(k+" = "+json.dumps(data[k])+"\n" for k in names).encode()
+        with tempfile.NamedTemporaryFile(dir=".") as f:
+            f.write(raw)
+            f.flush()
+            secret=data["token"].encode()
+            if not 1<=len(secret)<=4096:
+                raise ValueError()
+            run("panel",f.name,stdin=secret,timeout=10)
+        atomic("panel.toml",raw)
+        PANEL=(raw,secret)
+    elif path in ("/rules","/targets"):
+        target="alerts.toml" if path=="/rules" else "config.toml"
+        raw=data["text"].encode()
+        if len(raw)>16384:
+            raise ValueError()
+        with tempfile.NamedTemporaryFile(dir=".") as f:
+            f.write(raw)
+            f.flush()
+            if path=="/rules":
+                run("alerts","validate",f.name,timeout=3)
+            else:
+                run("config","validate","--config",f.name,timeout=3)
+        atomic(target,raw)
+    elif path=="/bot":
+        if data.get("remove"):
+            Path("telegram.toml").unlink(missing_ok=True)
+            Path("bot.token").unlink(missing_ok=True)
+            return
+        import ipaddress
+        ip=ipaddress.ip_address(data["ip"])
+        if not ip.is_global or not re.fullmatch(r"[1-9][0-9]{0,17}",data["chat"]) or data["mode"] not in ("professional","toxic","custom"):
+            raise ValueError()
+        if not re.fullmatch(r"[0-9]+:[a-zA-Z0-9_-]{20,128}",data["token"]):
+            raise ValueError()
+        chat=int(data["chat"])
+        template=data.get("template","")
+        if len(template)>256 or ("{" in template.replace("{state}","").replace("{value}","")) or (data["mode"]=="custom" and not template):
+            raise ValueError()
+        cfg=dict(ip=str(ip),chat=chat,admin=chat,mode=data["mode"],template=template,daily=data["daily"],milestones=[1,6,12,24,72,168,360,720] if data["milestones"] else [])
+        atomic("bot.token",data["token"].encode())
+        atomic("telegram.toml","".join(k+" = "+json.dumps(v,ensure_ascii=False)+"\n" for k,v in cfg.items()).encode())
+    elif path=="/bot-test":
+        run("telegram","check",timeout=10)
+        run("telegram","test",timeout=10)
+    elif path=="/revoke":
+        if not re.fullmatch("[a-z0-9-]{1,32}",data["id"]):
+            raise ValueError()
+        run("revoke",data["id"],timeout=3)
+    else:
+        raise ValueError()
+
+def controls():
+    return dict(rules=bounded_text("alerts.toml"),targets=bounded_text("config.toml"),
+                panel=bounded_text("panel.toml"), linked=PANEL is not None)
+
+def sample():
+    with ADMIN_IO:
+        active=PANEL
+        if active and active[0]!=bounded_text("panel.toml").encode():
+            raise ValueError("configuration changed")
+        # A local update cannot switch the destination of an in-flight check through the UI.
+        return json.loads(run("alerts","check",stdin=active[1] if active else None))
+
+def run(*args, timeout=50, stdin=None):
     # Only fixed, bounded Rust operations. Never invoke a shell or inherit stdin.
-    return subprocess.run([ENGINE, *args], stdin=subprocess.DEVNULL, capture_output=True,
+    return subprocess.run([ENGINE, *args], stdin=subprocess.DEVNULL if stdin is None else None, input=stdin, capture_output=True,
                           timeout=timeout, check=True).stdout
 
 
@@ -323,7 +408,7 @@ def worker():
     while not STOP.is_set():
         start = time.monotonic()
         try:
-            state = json.loads(run("alerts", "check"))
+            state = sample()
             record(state)
             LOG.append([now(), "sample"])
         except (OSError, ValueError, KeyError, subprocess.SubprocessError, sqlite3.Error):
@@ -351,7 +436,7 @@ def snapshot(role, csrf):
             state = json.loads(f.read(4194304))
     with database() as db:
         stats=db.execute("SELECT id,shows,clicks FROM stats LIMIT 32").fetchall() if role=="admin" else []
-    return dict(pages=settings("pages.json") if role=="admin" else None,campaigns=settings("sponsors.json") if role=="admin" else None,sponsors={k:sponsor(k) for k in ("dashboard","sidebar","footer")},stats=stats,role=role, csrf=csrf, now=now(), at=history[-1][0] if history else None,
+    return dict(controls=controls() if role=="admin" else None,pages=settings("pages.json") if role=="admin" else None,campaigns=settings("sponsors.json") if role=="admin" else None,sponsors={k:sponsor(k) for k in ("dashboard","sidebar","footer")},stats=stats,role=role, csrf=csrf, now=now(), at=history[-1][0] if history else None,
                 history=history, tracks=state.get("tracks", {}), events=state.get("history", [])[-50:],
                 queued=len(state.get("pending", [])), lost=state.get("lost", 0),
                 storage=os.stat(DB).st_size, logs=list(LOG),
@@ -399,7 +484,7 @@ class Dashboard(http.server.BaseHTTPRequestHandler):
             if self.headers.get_all("Origin") != ["https://"+host] or self.headers.get("Content-Type") != "application/json":
                 return self.respond(403, {})
             size = int(self.headers.get("Content-Length", "-1"))
-            if not 0 <= size <= 2048 or "Transfer-Encoding" in self.headers:
+            if not 0 <= size <= (32768 if self.path in ("/rules","/targets","/panel") else 2048) or "Transfer-Encoding" in self.headers:
                 return self.respond(413, {})
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
@@ -444,6 +529,20 @@ class Dashboard(http.server.BaseHTTPRequestHandler):
                 return self.respond(200,{})
         if role != "admin":
             return self.respond(403, {})
+        if self.path in ("/panel","/rules","/targets","/bot","/bot-test","/revoke"):
+            if not ADMIN_IO.acquire(blocking=False):
+                return self.respond(409,{})
+            try:
+                if time.monotonic()-LAST_TEST.get(self.path,-100)<3:
+                    return self.respond(429,{})
+                LAST_TEST[self.path]=time.monotonic()
+                control(self.path,data)
+            except (OSError,ValueError,TypeError,KeyError,AttributeError,subprocess.SubprocessError):
+                return self.respond(400,{})
+            finally:
+                ADMIN_IO.release()
+            LOG.append([now(),self.path[1:]])
+            return self.respond(200,{})
         if self.path in ("/campaign","/status"):
             try:
                 (change_ad if self.path=="/campaign" else change_page)(data)

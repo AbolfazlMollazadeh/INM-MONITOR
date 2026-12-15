@@ -8,11 +8,11 @@ Planned means a requested target. Under investigation means identity or contract
 | 3X-UI | Under investigation | Compare identity with the Sanaei label |
 | MHSanaei / Sanaei variants | Under investigation | Resolve aliases and fork divergence before assigning a reader |
 | Rebecca | Planned | Confirm canonical project and API documentation |
-| Pasarguard | Planned | Identify supported releases and authorization scopes |
-| Marzneshin | Planned | Check whether node summaries are available |
+| Pasarguard | Fixture-tested | 5.6.0 system summary |
+| Marzneshin | Fixture-tested | 0.1.0 users summary |
 | Marzban | Fixture-tested | 0.8.4 aggregate route only |
 | Hiddify Manager | Planned | Separate manager capabilities from client functionality |
-| Remnawave | Planned | Check version and read-only access contracts |
+| Remnawave | Fixture-tested | 3.4.11 system stats |
 | Alireza X-UI | Under investigation | Compare fork contract with X-UI releases |
 | S-UI | Planned | Identify upstream and version discovery mechanism |
 | H-UI | Planned | Confirm project identity and API owner |
@@ -39,3 +39,13 @@ allow_private = false
 ```
 
 For the generic reader use adapter = "aggregate-v1" and supply path explicitly. The path must be a reviewed aggregate-only export owned by the operator. No generic upstream endpoint is assumed. Require a JSON object with schema equal to 1 and aggregate matching the strict Aggregate type in crates/inm-server/src/panel.rs. Every field is optional. Counts are unsigned, versions are three unsigned 16-bit integers and core_up is boolean. Protocol counts refer to inbounds. Missing capabilities print null. Never point this reader at raw user, subscription, configuration or credential endpoints. Restrict its token to this export alone. Fixture coverage tests parsing, rejected fields, framing and TLS separately. No end-to-end live panel has been verified.
+
+## Additional aggregate contracts
+
+The following three readers use the same private bearer transport. Upstream sources reviewed on the default branches. These are parser fixtures only. Pin the deployment independently. Marzneshin and Remnawave do not return their software version in these responses. The configured reader selects the expected schema. Unknown counts remain unavailable.
+
+- pasarguard-5.6.0 uses [GET /api/system](https://github.com/Pasarguard/panel/blob/HEAD/app/routers/system.py) with system read. The [operator](https://github.com/Pasarguard/panel/blob/HEAD/app/operation/system.py) counts activity over two minutes. Expose seen_2m only. Verify version 5.6.0 from the response. AGPL-3.0.
+- marzneshin-0.1.0 uses [GET /api/system/stats/users](https://github.com/marzneshin/marzneshin/blob/HEAD/app/routes/system.py) as a scoped admin. Keep reported_online distinct. Avoid combined system payloads containing usernames. [Prefix](https://github.com/marzneshin/marzneshin/blob/HEAD/app/routes/__init__.py). AGPL-3.0.
+- remnawave-3.4.11 uses GET /api/system/stats with stats read. [Command schema](https://github.com/remnawave/backend/blob/HEAD/libs/contract/commands/system/get-stats.command.ts), [route map](https://github.com/remnawave/backend/blob/HEAD/libs/contract/api/routes.ts) and [controller](https://github.com/remnawave/backend/blob/HEAD/src/modules/system/system.controller.ts). onlineNow counts users. totalOnline under nodes counts nodes. AGPL-3.0-only.
+
+Dashboard setup accepts one authorized endpoint at a time. Test and save in VPN panels. The secret stays in process memory until restart or removal. Enable panel=true before the first rule in the incident editor to collect regularly. Never put secrets in panel.toml. After restart reconnect manually. Keep credential issuance, CA signing and endpoint approval under operator control.

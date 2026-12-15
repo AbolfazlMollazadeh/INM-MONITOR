@@ -61,3 +61,7 @@ UDP MIB uses snmp Udp paired header/value rows for IPv4 and snmp6 Udp6-prefixed 
 ## Failure boundaries
 
 [Outbox limits and degradation](docs/ALERT_POLICY.md) govern the writer. Atomic transition persistence applies only while a transaction can commit. Keep a bounded volatile fallback, signal gaps independently of the database and reserve disk headroom before admitting low-priority work. The agent spool has its own budget and cannot consume the transition reserve.
+
+## Experimental dashboard process
+
+The deployment includes a local HTTPS presentation process in web/dashboard.py. It owns private browser sessions, a bounded SQLite read model and scheduled CLI orchestration. It calls a fixed Rust binary without a shell. Rust remains the sole monitoring and outbound authorization implementation. No domain crate depends on Python. This interim bridge is limited to loopback and does not replace the target Axum service. See [validation and migration limits](docs/PHASE_15.md).

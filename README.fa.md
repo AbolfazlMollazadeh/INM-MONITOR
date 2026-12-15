@@ -3,6 +3,10 @@
 **Monitor. Detect. Understand.**
 [بررسی منابع اختیاری و ورود گزارش‌ها](docs/EXTERNAL.fa.md) · [داشبورد خصوصی](docs/DASHBOARD.fa.md) · [تلگرام](docs/TELEGRAM.fa.md)
 
+![داشبورد واقعی](docs/screenshots/overview-fa.png)
+
+[نصب داشبورد](docs/INSTALL.fa.md) · [سازگاری](docs/PANEL_COMPATIBILITY.md) · [تلگرام](docs/TELEGRAM.fa.md) · [حامیان](docs/SPONSORS.md) · [وضعیت عمومی](docs/PUBLIC.md)
+
 [رخدادها](docs/INCIDENTS.fa.md)
 
 
@@ -44,4 +48,4 @@ allow_private = false
 
 `inm-monitor panel panel.toml < "$CREDENTIALS_DIRECTORY/panel-token"`
 
-آزمایش محلی روی Debian 13 AMD64 انجام شده است. سایر سکوها در انتظار تأیید هستند. داشبورد، اعلان‌ها و نصب‌کننده تولیدی هنوز آماده نیستند. [مجوز AGPL-3.0](LICENSE) · [@aqabolbol](https://t.me/aqabolbol)
+آزمایش محلی روی Debian 13 AMD64 انجام شده است. سایر سکوها در انتظار تأیید هستند. داشبورد و اعلان‌ها آزمایشی هستند. نصب‌کننده تولیدی هنوز آماده نیست. [مجوز AGPL-3.0](LICENSE) · [@aqabolbol](https://t.me/aqabolbol)

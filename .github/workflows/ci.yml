@@ -49,3 +49,21 @@ jobs:
           cargo fetch --locked
           export RUSTUP_HOME="$(rustup show home)" CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
           bash tests/install.sh
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - run: |
+          node --check web/app.js
+          python3 tests/sponsors.py
+          python3 tests/status.py
+          cargo build --locked --workspace
+          python3 tests/controls.py target/debug/inm-monitor
+          python3 -m venv "$RUNNER_TEMP/ui"
+          source "$RUNNER_TEMP/ui/bin/activate"
+          pip install playwright==1.51.0
+          playwright install chromium
+          python3 tests/dashboard.py target/debug/inm-monitor

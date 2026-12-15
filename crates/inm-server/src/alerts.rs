@@ -254,7 +254,10 @@ fn commit(s: &State) -> R<()> {
     save(FILE, &raw)
 }
 fn policy() -> R<Policy> {
-    let p: Policy = toml::from_str(&config::read_text("alerts.toml".as_ref())?)?;
+    load_policy("alerts.toml")
+}
+fn load_policy(path: &str) -> R<Policy> {
+    let p: Policy = toml::from_str(&config::read_text(path.as_ref())?)?;
     let mut ids = std::collections::BTreeSet::new();
     if !(1..=64).contains(&p.rule.len())
         || p.rule
@@ -374,6 +377,16 @@ fn collect(p: &Policy) -> R<Values> {
                 ("active", data.active),
                 ("online", data.online),
                 ("total", data.total),
+                ("disabled", data.disabled),
+                ("expired", data.expired),
+                ("seen_2m", data.seen_2m),
+                ("seen_24h", data.seen_24h),
+                ("incoming_bytes", data.incoming_bytes),
+                ("outgoing_bytes", data.outgoing_bytes),
+                ("reported_online", data.reported_online),
+                ("online_nodes", data.online_nodes),
+                ("healthy_nodes", data.healthy_nodes),
+                ("inbounds", data.inbounds),
                 ("connections", data.connections),
             ] {
                 v.insert(format!("panel.{name}"), value.map(|n| n as f64));
@@ -385,10 +398,20 @@ fn collect(p: &Policy) -> R<Values> {
         let tls = network::prepare(&cfg.targets)?;
         let rt = runtime()?;
         let began = Instant::now();
-        for t in cfg.targets {
+        let mut due: BTreeMap<String, u64> = load("check-times.json", 8192)?;
+        due.retain(|name, _| cfg.targets.iter().any(|t| t.name == *name));
+        let mut targets = cfg.targets;
+        targets.sort_by_key(|t| due.get(&t.name).copied().unwrap_or_default());
+        for t in targets {
+            let at = now()?;
+            if due.get(&t.name).is_some_and(|next| *next > at) {
+                continue;
+            }
             if began.elapsed() + t.deadline > std::time::Duration::from_secs(30) {
                 break;
             }
+            due.insert(t.name.clone(), at + t.interval.as_secs());
+            save("check-times.json", &serde_json::to_vec(&due)?)?;
             let start = Instant::now();
             let r = rt
                 .block_on(async {
@@ -465,6 +488,10 @@ pub fn command(args: &[&str]) -> R<()> {
     let mut s = read()?;
     match args {
         [] => (),
+        ["validate", path] => {
+            load_policy(path)?;
+            return Ok(());
+        }
         ["check"] => {
             let p = policy()?;
             let samples = collect(&p)?;

@@ -46,8 +46,11 @@ with tempfile.TemporaryDirectory() as work:
         while not Path("incidents.json").exists() and time.monotonic()<until:
             time.sleep(.1)
         assert Path("incidents.json").exists()
+        if os.environ.get("INM_LOAD"):
+            from web_load import exercise
+            exercise(port,server,password)
         with sync_playwright() as pw:
-            browser=pw.chromium.launch(executable_path=shutil.which("chromium"),args=["--ignore-certificate-errors-spki-list="+pin])
+            browser=pw.chromium.launch(executable_path=None if os.environ.get("GITHUB_ACTIONS") else shutil.which("chromium"),args=["--ignore-certificate-errors-spki-list="+pin])
             page=browser.new_page()
             page.set_default_timeout(6000)
             page.on("pageerror", lambda exc: print(exc))
@@ -56,6 +59,8 @@ with tempfile.TemporaryDirectory() as work:
             page.wait_for_selector("#login")
             assert page.evaluate("async()=> (await fetch('/api')).status")==401
             screenshots = os.environ.get("INM_SCREENSHOTS")
+            if screenshots:
+                time.sleep(123)
             for role in ["admin","viewer"]:
                 page.select_option("#role",role)
                 page.fill("#password",password)
@@ -66,6 +71,7 @@ with tempfile.TemporaryDirectory() as work:
                 if role=="viewer":
                     assert page.evaluate("""async()=> (await fetch('/silence',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF':data.csrf},body:JSON.stringify({id:'cpu'})})).status""")==403
                 if screenshots and role=="admin":
+                    page.wait_for_timeout(400)
                     page.screenshot(path=screenshots+"/overview.png",full_page=True)
                 page.click("#theme")
                 page.click("#lang")

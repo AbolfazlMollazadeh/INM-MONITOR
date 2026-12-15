@@ -4,7 +4,11 @@
 
 An independent open-source project in the INMAPP ecosystem for network and infrastructure intelligence. The planned Rust platform combines local Linux measurements with optional VPN panel summaries and distributed observations to help operators investigate outages and capacity pressure.
 
-**Phase 0** provides a Rust library defining deployment modes, design documents and CI. There is no runnable monitoring service or installer yet.
+**Phase 1 local remediation, pending independent regression review and publication.** The Linux executable validates configuration, checks local prerequisites, schedules process uptime observations and reports internal health. Standalone is the only supported mode.
+
+**Verified locally** on x86_64 Linux with stable Rust and Rust 1.85.0. See the [core engine guide](docs/CORE_ENGINE.md) for test evidence, the idle smoke measurement and limitations. Hosted CI evidence for Phase 0 does not cover this branch.
+
+**Planned** network probes, infrastructure monitoring, read-only VPN integrations, agents, diagnosis, alerts, dashboard, installer and public pages remain unavailable.
 
 ## Build and test
 
@@ -17,6 +21,18 @@ cargo test --workspace --locked
 cargo build --workspace --locked
 ```
 
+## Try the engine
+
+```sh
+cargo build --workspace --release --locked
+target/release/inm-monitor --help
+target/release/inm-monitor config validate --config configs/inm-monitor.toml
+target/release/inm-monitor doctor
+target/release/inm-monitor run --set health_secs=5
+```
+
+Stop with Ctrl+C. No root privileges, account, agent or network connection are needed to run it. Linux integration tests use kill and mkfifo for isolated process and logging fixtures. See the [remediation evidence](docs/PHASE_1_REMEDIATION.md) for the bounded logging policy, saturation results and remaining limitations.
+
 ## Design guide
 
 - [Roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md), [first decision](docs/DECISIONS/0001-foundation.md)
@@ -27,4 +43,4 @@ cargo build --workspace --locked
 
 GNU [AGPL-3.0](LICENSE). See [name and branding guidelines](TRADEMARK.md).
 
-The minimum supported Rust version (MSRV) for this foundation is 1.85.0. CI uses current stable for the checks above and a separate minimum-version job. With rustup, run `cargo +1.85.0 test --workspace --locked` and `cargo +1.85.0 build --workspace --locked` to reproduce the minimum check. See the [remediation record](docs/PHASE_0_REMEDIATION.md) for local evidence and deferred verification.
+The minimum supported Rust version (MSRV) for this workspace is 1.85.0. CI uses current stable for the checks above and a separate minimum-version job. With rustup, run `cargo +1.85.0 test --workspace --locked` and `cargo +1.85.0 build --workspace --locked` to reproduce the minimum check. See the [remediation record](docs/PHASE_0_REMEDIATION.md) for local evidence and deferred verification.

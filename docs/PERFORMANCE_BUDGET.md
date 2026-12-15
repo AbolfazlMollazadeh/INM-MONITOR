@@ -1,6 +1,6 @@
 # Performance budgets
 
-These targets are unmeasured. Phase 0 has no server or agent executable.
+These workloads remain unmeasured. The [Phase 1 idle smoke test](CORE_ENGINE.md) covers a local engine without an agent, database or API.
 
 | Profile | Workload | Target |
 |---|---|---|
@@ -34,3 +34,9 @@ Unbenchmarked configurable defaults for one process. Enforce all applicable limi
 Limit all connections to 64 globally and eight per source, 24 active HTTP requests and two expensive operations across history, export and password hashing. Keep 16 KiB maximum headers, ten-second idle HTTP timeout, 32 KiB streaming chunks and a 128 KiB queue per live client. Limit streams to one update per second, 30 seconds idle and 15 minutes lifetime with cursor reconnect. Disconnect slow readers. Cap agent batches at 256 observations, pagination at 100 rows, history at seven raw or 90 rolled-up days and 5000 points total, exports at 90 days and 50,000 points. Enforce decoded and wire sizes. Require bounded database scans and cancellation on deadline or disconnect.
 
 Reject malformed ranges and excessive requested result sizes with 400, large bodies with 413 and quotas with 429 and Retry-After. Return 503 on global overload or expired execution budgets. Refuse excess connections before allocation. Terminate incomplete streams visibly without a success marker. Never silently truncate observations or acknowledge rejected ingestion. These limits serialize costly password work, bound response buffering and align ranges with retention. Validate against memory, fairness and latency under mixed workloads before raising them.
+
+## Local engine comparison
+
+The [remediation measurements](PHASE_1_REMEDIATION.md) compare independent idle processes on a shared Linux host. Repeat the 32-second release smoke test and a 600-second run after one second of warm-up. For the latter sample seconds 0 through 600 inclusive. Record RSS, VmHWM, threads and descriptor counts from procfs, CPU tick deltas and signal-to-reap latency. Record at least 24 supervised starts and stops. Evaluate logging loss separately with full and disconnected pipes. Expect one additional worker and descriptor under [ADR 0005](DECISIONS/0005-runtime-bounds.md). The queue payload ceiling excludes allocator overhead, the worker stack and the kernel pipe. Do not extrapolate the uptime-only workload to agent or backend targets.
+
+Procfs VmHWM decreased during repeated measurements on the shared Linux host. Keep the maximum observed value and report decreases separately. Neither the final field nor periodic RSS sampling reliably establishes the true lifetime peak. Use the isolated build and pre-launch SHA-256 from benchmarks/idle.py for idle comparisons.

@@ -1,0 +1,10 @@
+# Optional standalone configuration. Durations are whole seconds.
+mode = "standalone"
+instance = "INM-MONITOR"
+log_level = "info"
+max_tasks = 64
+max_concurrent = 4
+deadline_secs = 10
+shutdown_secs = 10
+health_secs = 30
+os_release_path = "/etc/os-release"

@@ -1,10 +1,10 @@
 # INM-MONITOR architecture
 
-Phase 0 establishes one library. Everything below beyond inm-core is a design constraint for later phases. The project is independent of the INMAPP BGP Engine and shares no code, runtime or database with it.
+Phase 1 implements a local engine and shared observation types. See the [implementation boundary](docs/CORE_ENGINE.md) for current behavior. The remaining platform design below describes future requirements. The project is independent of the INMAPP BGP Engine and shares no code, runtime or database with it.
 
 ## Dependency direction
 
-Only inm-core exists. The following planned components are logical modules until extraction has a real consumer. Arrows indicate permitted imports. [ADR 0002](docs/DECISIONS/0002-dependency-boundaries.md) specifies every direct edge.
+The only Cargo edge is inm-server → inm-core. Server owns the scheduler, process uptime sampling, local identity, configuration, tracing and executable entry point. The single Tokio executor coalesces periodic demand and polls for cancellation. A separate bounded stderr worker never owns scheduler state. [ADR 0005](docs/DECISIONS/0005-runtime-bounds.md) specifies fairness, deadlines and shutdown. Core stays dependency-free. The following planned components are logical modules until extraction has a real consumer. Arrows indicate permitted imports. [ADR 0002](docs/DECISIONS/0002-dependency-boundaries.md) specifies every direct edge.
 
 ```text
 server / agent / CLI  →  selected services and implementations

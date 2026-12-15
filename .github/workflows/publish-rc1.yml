@@ -1,0 +1,46 @@
+name: Publish reviewed experimental RC1
+on:
+  push:
+    branches: [integration/phases-8-16]
+    paths: [.github/workflows/publish-rc1.yml]
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.repository == 'AbolfazlMollazadeh/INM-MONITOR' && github.actor == github.repository_owner && github.event.before == 'f8986a140c008c4be5b7457f414c0a224d9f279e'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+      actions: read
+      attestations: read
+    env:
+      GH_REPO: AbolfazlMollazadeh/INM-MONITOR
+      GH_TOKEN: ${{ github.token }}
+      REV: f8986a140c008c4be5b7457f414c0a224d9f279e
+    steps:
+      - name: Require exact CI results and immutable release assets
+        run: |
+          set -euo pipefail
+          for run in 49603081221 49603081487; do
+            test "$(gh api "repos/$GH_REPO/actions/runs/$run" --jq '[.head_sha,.status,.conclusion] | join(" ")')" = "$REV completed success"
+          done
+          gh run download 49603081487 -D assets
+          cd assets
+          for arch in amd64 arm64; do
+            file="inm-monitor-0.1.0-experimental-f8986a140c00-$arch.tar.gz"
+            hash=631604138db002f45d9b65f11d78def25b1230b96c181a6a289216ef8be0d079
+            if [[ $arch == arm64 ]]; then hash=d54d60b3052ff06c3b58d996b0e16f04223f7a95e255b8a5817c408e8a1ff668; fi
+            cp "experimental-$arch/$file" "$file"
+            printf '%s  %s\n' "$hash" "$file" > "$file.sha256"
+            sha256sum -c "$file.sha256"
+            gh attestation verify "$file" --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/candidate.yml" --source-digest "$REV"
+          done
+      - name: Publish only the validated non-stable tag
+        run: |
+          set -euo pipefail
+          cd assets
+          gh release create v0.1.0-rc.1 --target "$REV" --prerelease --latest=false \
+            --title 'INM-MONITOR v0.1.0-rc.1 · Experimental VPS trial' \
+            --notes "Private SSH-only trial. Use a dedicated unprivileged account. Verify provenance before installation. Five aggregate readers have fixture coverage. Live panel, Telegram and production acceptance remain pending. [Installation and limitations](https://github.com/$GH_REPO/blob/$REV/docs/CANDIDATE.md) · [فارسی](https://github.com/$GH_REPO/blob/$REV/docs/INSTALL.fa.md)" \
+            ./*.tar.gz ./*.sha256

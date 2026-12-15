@@ -1,11 +1,11 @@
 # Delivery sequence
 
-Phase 0 is merged. Phase 1 is authorized for local implementation only. Independent review, publication and acceptance remain pending. Each phase requires explicit approval before starting and evidence for its exit criteria before closing.
+Phase 0 is merged. Phase 1 is in local remediation following independent audit. Independent regression review, publication and acceptance remain pending. Each phase requires explicit approval before starting and evidence for its exit criteria before closing.
 
 | Phase | Scope | Exit evidence |
 |---|---|---|
 | 0 | Architecture and foundation | Verified origin, unchanged license, reviewed boundaries, locked workspace and passing local CI commands |
-| 1 | Core and local collection | Bounded scheduling, timestamped local observations and shutdown tests |
+| 1 | Core and local collection | Fair bounded scheduling, strict completion deadlines, timestamped local observations and shutdown under sink failure |
 | 2 | Network monitoring | Authorized targets, timeouts, cancellation and measurement accuracy |
 | 3 | Infrastructure | Linux counter and permission fixtures |
 | 4 | Restriction intelligence | Multi-source evidence and false-positive tests |

@@ -1,5 +1,6 @@
 use crate::Result;
 use inm_core::DeploymentMode;
+use std::os::unix::fs::OpenOptionsExt;
 use std::{env, fs, io::Read, path::Path, time::Duration};
 use toml::{Table, Value};
 use tracing::Level;
@@ -22,13 +23,16 @@ pub struct Config {
 pub fn read_text(path: &Path) -> Result<String> {
     const CAP: u64 = 16384;
     let err = "cannot read regular local file";
-    if !path.is_file() {
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(path)
+        .map_err(|_| err)?;
+    if !file.metadata().map_err(|_| err)?.is_file() {
         return Err(err);
     }
     let mut text = String::new();
-    fs::File::open(path)
-        .map_err(|_| err)?
-        .take(CAP + 1)
+    file.take(CAP + 1)
         .read_to_string(&mut text)
         .map_err(|_| err)?;
     if text.len() as u64 > CAP {
@@ -140,9 +144,14 @@ fn parse(
     Ok(Config {
         mode,
         instance: instance.into(),
-        log_level: string("log_level")?
-            .parse()
-            .map_err(|_| "invalid log_level")?,
+        log_level: match string("log_level")? {
+            "error" => Level::ERROR,
+            "warn" => Level::WARN,
+            "info" => Level::INFO,
+            "debug" => Level::DEBUG,
+            "trace" => Level::TRACE,
+            _ => return Err("invalid log_level"),
+        },
         max_tasks,
         max_concurrent,
         deadline: Duration::from_secs(number(
@@ -207,6 +216,21 @@ mod tests {
             "instance=' '",
         ] {
             assert!(parse(bad, |_| Ok(None), &[]).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn textual_levels() {
+        for level in ["error", "warn", "info", "debug", "trace"] {
+            assert_eq!(
+                parse("", |_| Ok(None), &[("log_level", level)])
+                    .unwrap()
+                    .log_level,
+                level.parse::<Level>().unwrap()
+            );
+        }
+        for bad in ["", "1", "2", "3", "4", "5", "Info", "INFO", "bad", " debug"] {
+            assert!(parse("", |_| Ok(None), &[("log_level", bad)]).is_err());
         }
     }
 }

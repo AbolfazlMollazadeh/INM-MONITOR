@@ -23,7 +23,7 @@ For each update review manifest and lockfile diffs including transitive features
 
 Use full commit IDs for actions. Resolve a release in its official repository, compare its commit with the proposed pin, inspect the release diff, bundled code, runtime, permissions and credential handling before updates. Record the tag beside each pin. Review both jobs together and require fresh workflow evidence before publication.
 
-## Phase 1 indirect inventory
+## Phase 1 transitive inventory (libc is also direct)
 
 [Direct dependency decisions](CORE_ENGINE.md) explain why each external facility is required. The following packages are selected by upstream manifests for those facilities. There is no independent application requirement for them. Prefer removing the parent feature over replacing an indirect implementation with custom code. The server maintainer should repeat this review on lockfile changes. Features reflect the full locked metadata including test and non-Linux paths. A resolved package need not be linked into the Linux binary.
 
@@ -62,3 +62,9 @@ Use full commit IDs for actions. Resolve a release in its official repository, c
 | windows-sys | 0.61.2 | MIT OR Apache-2.0 | 1.71 | Win32, Win32_Foundation, Win32_System, Win32_System_Diagnostics, Win32_System_Diagnostics_Debug, default | OS |
 | winnow | 0.7.15 | MIT | 1.65.0 | none | Config |
 | winnow | 1.0.5 | MIT | 1.65.0 | none | Config |
+
+## Descriptor safety review
+
+The server now depends directly on [libc 0.2.191](https://crates.io/crates/libc/0.2.191) for O_NONBLOCK and O_NOCTTY. Standard OpenOptionsExt accepts flags without defining their target-specific values. Avoid hard-coded platform numbers. Use only constants with safe standard APIs. Remove this edge if equivalent safe standard options become available. Server maintainers must review flag portability and the upstream compiler/platform detection script on upgrades.
+
+The direct edge requests no features. Existing signal dependencies already enable default and std. No added transitive packages, build scripts, procedural macros or version changes. Rust floor 1.65, MIT OR Apache-2.0. The official registry checksum is `65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a`. See [the remediation review](PHASE_1_REMEDIATION.md) for the advisory snapshot, license checks and compiler evidence.

@@ -49,6 +49,7 @@ name = "inm-server"
 version = "0.1.0"
 dependencies = [
  "inm-core",
+ "libc",
  "signal-hook",
  "tokio",
  "toml",

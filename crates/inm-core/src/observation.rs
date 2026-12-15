@@ -3,10 +3,29 @@ use std::time::SystemTime;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ObservationId(pub u64);
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MetricId(pub &'static str);
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SourceId(pub &'static str);
+macro_rules! identifier {
+    ($name:ident,$separator:literal) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub struct $name(&'static str);
+        impl $name {
+            pub fn new(name: &'static str) -> Option<Self> {
+                (name.len() <= 64
+                    && name.split($separator).all(|part| {
+                        part.starts_with(|c: char| c.is_ascii_lowercase())
+                            && part
+                                .bytes()
+                                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+                    }))
+                .then_some(Self(name))
+            }
+            pub fn as_str(self) -> &'static str {
+                self.0
+            }
+        }
+    };
+}
+identifier!(MetricId, '.');
+identifier!(SourceId, '-');
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
@@ -96,8 +115,8 @@ mod tests {
     fn missing_and_stale_are_never_current() {
         let mut sample = Observation {
             id: ObservationId(1),
-            source: SourceId("fixture"),
-            metric: MetricId("count"),
+            source: SourceId::new("fixture").unwrap(),
+            metric: MetricId::new("count").unwrap(),
             observed_at: SystemTime::UNIX_EPOCH,
             scope: Scope::Host,
             provenance: Provenance::Local,
@@ -128,4 +147,34 @@ mod tests {
         }
         assert_eq!(Finite::new(0.5).unwrap().get(), 0.5);
     }
+}
+
+#[test]
+fn identifier_grammar() {
+    for invalid in [
+        "",
+        "a b",
+        "a\n",
+        "M",
+        "1bad",
+        "_",
+        "a1234567890123456789012345678901234567890123456789012345678901234",
+    ] {
+        assert!(MetricId::new(invalid).is_none());
+        assert!(SourceId::new(invalid).is_none());
+    }
+    for bad in [".a", "a..b", "a.", "a-b"] {
+        assert!(MetricId::new(bad).is_none());
+    }
+    for bad in ["-a", "a--b", "a-", "a.b"] {
+        assert!(SourceId::new(bad).is_none());
+    }
+    assert_eq!(
+        MetricId::new("process.uptime").unwrap().as_str(),
+        "process.uptime"
+    );
+    assert_eq!(
+        SourceId::new("local-process").unwrap().as_str(),
+        "local-process"
+    );
 }

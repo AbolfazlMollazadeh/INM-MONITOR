@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 mod config;
 mod host;
+mod logging;
 mod scheduler;
 
 use config::Config;
@@ -11,6 +12,7 @@ use signal_hook::{
     consts::{SIGINT, SIGTERM},
     flag,
 };
+use std::io::{self, Write};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -30,8 +32,8 @@ fn uptime(id: u64, start: Instant) -> scheduler::JobFuture {
     Box::pin(async move {
         Ok(Observation {
             id: ObservationId(id),
-            metric: MetricId("process.uptime"),
-            source: SourceId("local-process"),
+            metric: MetricId::new("process.uptime").ok_or(Failure::Invalid)?,
+            source: SourceId::new("local-process").ok_or(Failure::Invalid)?,
             observed_at: SystemTime::now(),
             scope: Scope::Process,
             provenance: Provenance::Local,
@@ -49,7 +51,7 @@ async fn engine(config: Config, host: Host, start: Instant, doctor: bool) -> Res
     flag::register(SIGTERM, Arc::clone(&stop)).map_err(|_| "SIGTERM initialization failed")?;
     if doctor {
         tokio::time::sleep(std::time::Duration::from_millis(1)).await;
-        println!(
+        writeln!(io::stdout(),
             "scope=local-runtime os={:?} kernel={:?} hostname_available={} arch={} pid={} version={} started_unix_secs={} uptime_secs={} signals=ready timer=ready",
             host.os.as_deref().unwrap_or("unavailable"),
             host.kernel.as_deref().unwrap_or("unavailable"),
@@ -63,7 +65,7 @@ async fn engine(config: Config, host: Host, start: Instant, doctor: bool) -> Res
                 .map(|v| v.as_secs().to_string())
                 .unwrap_or_else(|| "unavailable".into()),
             start.elapsed().as_secs()
-        );
+        ).map_err(|_| "output unavailable")?;
         return Ok(());
     }
     tracing::info!(
@@ -79,6 +81,7 @@ async fn engine(config: Config, host: Host, start: Instant, doctor: bool) -> Res
     }
     let mut scheduler = Scheduler::new(&config, start, !host.complete());
     scheduler.register("process.uptime", config.health, config.deadline, uptime)?;
+    scheduler.stop = Arc::clone(&stop);
     scheduler
         .run(config.health, async move {
             while !stop.load(Ordering::Relaxed) {
@@ -89,7 +92,7 @@ async fn engine(config: Config, host: Host, start: Instant, doctor: bool) -> Res
         .await
 }
 
-fn cli() -> std::result::Result<(), (u8, &'static str)> {
+fn cli(sink: &logging::Sink) -> std::result::Result<(), (u8, &'static str)> {
     let started = SystemTime::now();
     let start = Instant::now();
     let args: Vec<_> = env::args_os()
@@ -102,15 +105,16 @@ fn cli() -> std::result::Result<(), (u8, &'static str)> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let (command, options) = match args.as_slice() {
         ["--help"] => {
-            println!("{HELP}");
+            writeln!(io::stdout(), "{HELP}").map_err(|_| (1, "output unavailable"))?;
             return Ok(());
         }
         ["--version"] => {
-            println!("inm-monitor {}", env!("CARGO_PKG_VERSION"));
+            writeln!(io::stdout(), "inm-monitor {}", env!("CARGO_PKG_VERSION"))
+                .map_err(|_| (1, "output unavailable"))?;
             return Ok(());
         }
         ["config", "print-default"] => {
-            print!("{}", config::DEFAULT);
+            write!(io::stdout(), "{}", config::DEFAULT).map_err(|_| (1, "output unavailable"))?;
             return Ok(());
         }
         ["config", "validate", options @ ..] => ("validate", options),
@@ -119,16 +123,21 @@ fn cli() -> std::result::Result<(), (u8, &'static str)> {
     };
     let config = config::load(options).map_err(|e| (2, e))?;
     if command == "validate" {
-        println!("configuration valid (standalone)");
+        writeln!(io::stdout(), "configuration valid (standalone)")
+            .map_err(|_| (1, "output unavailable"))?;
         return Ok(());
     }
-    tracing_subscriber::fmt()
+    let subscriber = tracing_subscriber::fmt()
         .with_target(false)
         .with_max_level(config.log_level)
         .with_ansi(false)
-        .with_writer(std::io::stderr)
-        .try_init()
-        .map_err(|_| (1, "logging initialization failed"))?;
+        .with_writer({
+            let sink = sink.clone();
+            move || sink.clone()
+        })
+        .log_internal_errors(false)
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
     let host = Host::collect(&config.os_release_path, started);
     let rt = Builder::new_current_thread()
         .enable_all()
@@ -139,11 +148,18 @@ fn cli() -> std::result::Result<(), (u8, &'static str)> {
 }
 
 fn main() -> ExitCode {
-    match cli() {
+    let Ok((mut sink, worker)) = logging::start() else {
+        return ExitCode::FAILURE;
+    };
+    let status = match cli(&sink) {
         Ok(()) => ExitCode::SUCCESS,
         Err((code, err)) => {
-            eprintln!("ERROR component=engine state=Failed reason={err:?}");
+            let message = format!("ERROR component=engine state=Failed reason={err:?}\n");
+            let _ = sink.write_all(message.as_bytes());
             ExitCode::from(code)
         }
-    }
+    };
+    drop(sink);
+    logging::finish(worker);
+    status
 }

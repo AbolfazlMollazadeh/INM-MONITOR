@@ -4,7 +4,7 @@
 
 An independent open-source project in the INMAPP ecosystem for network and infrastructure intelligence. The planned Rust platform combines local Linux measurements with optional VPN panel summaries and distributed observations to help operators investigate outages and capacity pressure.
 
-**Phase 1 local implementation, pending independent review and publication.** The Linux executable validates configuration, checks local prerequisites, schedules process uptime observations and reports internal health. Standalone is the only supported mode.
+**Phase 1 local remediation, pending independent regression review and publication.** The Linux executable validates configuration, checks local prerequisites, schedules process uptime observations and reports internal health. Standalone is the only supported mode.
 
 **Verified locally** on x86_64 Linux with stable Rust and Rust 1.85.0. See the [core engine guide](docs/CORE_ENGINE.md) for test evidence, the idle smoke measurement and limitations. Hosted CI evidence for Phase 0 does not cover this branch.
 
@@ -31,7 +31,7 @@ target/release/inm-monitor doctor
 target/release/inm-monitor run --set health_secs=5
 ```
 
-Stop with Ctrl+C. No root privileges, account, agent or network connection are needed to run it. The signal integration test uses the Linux kill utility to signal its own child.
+Stop with Ctrl+C. No root privileges, account, agent or network connection are needed to run it. Linux integration tests use kill and mkfifo for isolated process and logging fixtures. See the [remediation evidence](docs/PHASE_1_REMEDIATION.md) for the bounded logging policy, saturation results and remaining limitations.
 
 ## Design guide
 

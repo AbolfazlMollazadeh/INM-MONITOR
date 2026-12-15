@@ -1,9 +1,14 @@
+use crate::logging::HEALTH;
 use crate::{Result, config::Config};
 use inm_core::observation::{Failure, Observation};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering::Relaxed},
+};
 use std::{future::Future, pin::Pin, time::Duration};
 use tokio::{
     task::{Id, JoinError, JoinSet},
-    time::{Instant, sleep_until, timeout, timeout_at},
+    time::{Instant, sleep_until, timeout_at},
 };
 
 type Outcome = std::result::Result<Observation, Failure>;
@@ -18,6 +23,9 @@ struct Task {
     active: Option<Id>,
     job: Job,
     failed: bool,
+    pending: Option<Instant>,
+    counts: Counts,
+    last_success: Option<Instant>,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -37,13 +45,15 @@ struct Counts {
     timed_out: u64,
     cancelled: u64,
     missed: u64,
+    discarded: u64,
 }
 
 pub struct Scheduler {
     start: Instant,
     state: State,
     tasks: Vec<Task>,
-    running: JoinSet<Outcome>,
+    running: JoinSet<(Instant, Outcome)>,
+    pub stop: Arc<AtomicBool>,
     limit: usize,
     capacity: usize,
     shutdown: Duration,
@@ -61,6 +71,7 @@ impl Scheduler {
             state: State::Starting,
             tasks: vec![],
             running: JoinSet::new(),
+            stop: Arc::default(),
             limit: c.max_concurrent,
             capacity: c.max_tasks,
             shutdown: c.shutdown,
@@ -103,6 +114,9 @@ impl Scheduler {
             active: None,
             job,
             failed: false,
+            pending: None,
+            counts: Counts::default(),
+            last_success: None,
         });
         Ok(())
     }
@@ -114,7 +128,13 @@ impl Scheduler {
             state = ?self.state,
             uptime_secs = self.start.elapsed().as_secs(),
             registered = self.tasks.len(),
-            running = self.running.len(),
+            outstanding = self.running.len(),
+            pending=self.tasks.iter().filter(|t|t.pending.is_some()).count(),
+            discarded=self.counts.discarded,
+            log_dropped=HEALTH.dropped.load(Relaxed),
+            log_failed=HEALTH.failed.load(Relaxed),
+            log_delivered=HEALTH.delivered.load(Relaxed),
+            log_outstanding=HEALTH.outstanding.load(Relaxed),
             successful = self.counts.successful,
             failed = self.counts.failed,
             timed_out = self.counts.timed_out,
@@ -138,70 +158,105 @@ impl Scheduler {
     }
 
     fn dispatch(&mut self, now: Instant) {
+        if self.stop.load(Relaxed) {
+            return;
+        }
+        // Retain only the newest due slot, even while the job is active.
+        for task in &mut self.tasks {
+            if now < task.next {
+                continue;
+            }
+            let late = (now - task.next).as_nanos();
+            let period = task.interval.as_nanos();
+            let missed = ((late / period) as u64).saturating_add(u64::from(task.pending.is_some()));
+            let due = now - Duration::from_nanos((late % period) as u64);
+            task.next = due + task.interval;
+            task.pending = Some(due);
+            task.counts.missed = task.counts.missed.saturating_add(missed);
+            self.counts.missed = self.counts.missed.saturating_add(missed);
+        }
+        // Rotate only on admission, never while blocked.
+
         let n = self.tasks.len();
         let first = self.cursor;
         for i in 0..n {
             let idx = (first + i) % n;
             let task = &mut self.tasks[idx];
-            if now < task.next {
+            if self.running.len() >= self.limit || self.stop.load(Relaxed) {
+                break;
+            }
+            if task.active.is_some() {
                 continue;
             }
-            // Advance directly to the next grid point without replaying a backlog.
-            let late = now - task.next;
-            let skipped = (late.as_nanos() / task.interval.as_nanos()) as u64;
-            let remainder = (late.as_nanos() % task.interval.as_nanos()) as u64;
-            task.next = now + (task.interval - Duration::from_nanos(remainder));
-            self.counts.missed = self.counts.missed.saturating_add(skipped);
-            if task.active.is_some() || self.running.len() >= self.limit {
-                self.counts.missed = self.counts.missed.saturating_add(1);
+            let Some(due) = task.pending.take() else {
                 continue;
-            }
+            };
             self.next_id += 1;
             let id = self.next_id;
             let job = task.job;
             let start = self.start;
-            let end = now + task.deadline;
+            let admitted = Instant::now();
+            let end = admitted + task.deadline;
             tracing::trace!(
                 component = "scheduler",
                 event = "dispatch",
+                wait_ms = admitted.saturating_duration_since(due).as_millis() as u64,
                 task = task.name,
                 id
             );
             let handle = self.running.spawn(async move {
-                if Instant::now() >= end {
-                    return Err(Failure::Timeout);
-                }
-                timeout_at(end, job(id, start))
-                    .await
-                    .unwrap_or(Err(Failure::Timeout))
+                let outcome = if Instant::now() >= end {
+                    Err(Failure::Timeout)
+                } else {
+                    timeout_at(end, job(id, start))
+                        .await
+                        .unwrap_or(Err(Failure::Timeout))
+                };
+                // Tokio polls the inner future first when both are ready.
+                let completed = Instant::now();
+                (
+                    completed,
+                    if completed >= end {
+                        Err(Failure::Timeout)
+                    } else {
+                        outcome
+                    },
+                )
             });
             task.active = Some(handle.id());
             self.cursor = (idx + 1) % n;
         }
     }
 
-    fn finish(&mut self, result: std::result::Result<(Id, Outcome), JoinError>) {
-        let (id, outcome) = match result {
-            Ok(pair) => pair,
-            Err(e) if e.is_cancelled() => {
-                self.counts.cancelled += 1;
-                return;
-            }
-            Err(e) => (e.id(), Err(Failure::Internal)),
+    fn finish(&mut self, result: std::result::Result<(Id, (Instant, Outcome)), JoinError>) {
+        let id = match &result {
+            Ok((id, _)) => *id,
+            Err(e) => e.id(),
         };
         let Some(task) = self.tasks.iter_mut().find(|t| t.active == Some(id)) else {
             return;
         };
         task.active = None;
+        let (completed, outcome) = match result {
+            Ok((_, pair)) => pair,
+            Err(e) if e.is_cancelled() => {
+                task.counts.cancelled += 1;
+                self.counts.cancelled += 1;
+                return;
+            }
+            Err(_) => (Instant::now(), Err(Failure::Internal)),
+        };
         match outcome {
             Ok(sample) if sample.current_value().is_some() => {
                 task.failed = false;
+                task.last_success = Some(completed);
+                task.counts.successful += 1;
                 self.counts.successful += 1;
                 tracing::debug!(
                     component = "scheduler",
                     event = "sample",
                     task = task.name,
-                    metric = sample.metric.0,
+                    metric = sample.metric.as_str(),
                     observation = sample.id.0,
                     observed_at = ?sample.observed_at,
                     value = ?sample.current_value()
@@ -221,8 +276,10 @@ impl Scheduler {
                 task.failed = true;
                 self.last_error = Some(err);
                 if err == Failure::Timeout {
+                    task.counts.timed_out += 1;
                     self.counts.timed_out += 1
                 } else {
+                    task.counts.failed += 1;
                     self.counts.failed += 1
                 }
             }
@@ -230,16 +287,23 @@ impl Scheduler {
     }
 
     async fn drain(&mut self) -> Result<()> {
+        let end = Instant::now() + self.shutdown;
         self.state = State::Stopping;
+        for t in &mut self.tasks {
+            if t.pending.take().is_some() {
+                t.counts.discarded += 1;
+                self.counts.discarded += 1;
+            }
+        }
         self.report();
         self.running.abort_all();
-        let shutdown = self.shutdown;
+
         let drain = async {
             while let Some(done) = self.running.join_next_with_id().await {
                 self.finish(done);
             }
         };
-        if timeout(shutdown, drain).await.is_err() {
+        if timeout_at(end, drain).await.is_err() || Instant::now() >= end {
             self.state = State::Failed;
             self.report();
             return Err("shutdown deadline exceeded");
@@ -263,6 +327,9 @@ impl Scheduler {
         self.refresh();
         let mut report = Instant::now() + health;
         let result = loop {
+            if self.stop.load(Relaxed) {
+                break Ok(());
+            }
             let next = self
                 .tasks
                 .iter()
@@ -276,6 +343,7 @@ impl Scheduler {
                 Some(done)=self.running.join_next_with_id(),if !self.running.is_empty()=>{
                     self.finish(done);
                     self.refresh();
+                    self.dispatch(Instant::now());
                 }
                 _=sleep_until(next)=>{
                     let now=Instant::now();
@@ -302,13 +370,21 @@ mod tests {
     use tokio::time::sleep;
     const SECOND: Duration = Duration::from_secs(1);
 
-    fn fixture() -> Scheduler {
-        let mut c = config::load(&[]).unwrap();
-        c.max_tasks = 2;
-        c.max_concurrent = 1;
+    pub(super) fn fixture() -> Scheduler {
+        let c = config::Config {
+            mode: Default::default(),
+            instance: "fixture".into(),
+            log_level: tracing::Level::INFO,
+            max_tasks: 2,
+            max_concurrent: 1,
+            deadline: 10 * SECOND,
+            shutdown: 10 * SECOND,
+            health: 30 * SECOND,
+            os_release_path: "/etc/os-release".into(),
+        };
         Scheduler::new(&c, Instant::now(), false)
     }
-    fn pending(_: u64, _: Instant) -> JobFuture {
+    pub(super) fn pending(_: u64, _: Instant) -> JobFuture {
         Box::pin(std::future::pending())
     }
     fn fail_once(id: u64, start: Instant) -> JobFuture {
@@ -339,7 +415,8 @@ mod tests {
         let now = Instant::now();
         s.dispatch(now);
         s.dispatch(now + 4 * SECOND);
-        assert_eq!(s.counts.missed, 4);
+        assert_eq!(s.counts.missed, 3);
+        assert!(s.tasks[0].pending.is_some());
         assert_eq!(s.running.len(), 1);
         assert_eq!(s.tasks[0].next, now + 5 * SECOND);
         s.drain().await.unwrap();
@@ -363,7 +440,7 @@ mod tests {
         .unwrap();
         assert_eq!(s.state, State::Stopped);
         assert_eq!(s.counts.cancelled, 1);
-        assert!(s.counts.missed >= 4);
+        assert_eq!(s.counts.missed + s.counts.discarded, 5);
         assert!(s.running.is_empty());
         assert!(before.elapsed() < 4 * SECOND);
     }
@@ -468,7 +545,264 @@ mod tests {
             s.finish(done);
             sleep(SECOND).await;
         }
-        assert_eq!(s.counts.missed, 2);
+        assert_eq!(s.counts.missed, 1);
+        assert_eq!(s.tasks.iter().filter(|t| t.pending.is_some()).count(), 1);
         assert_eq!(s.counts.successful, 2);
+    }
+}
+
+#[cfg(test)]
+mod regression {
+    use super::tests::{fixture, pending};
+    use super::*;
+    use crate::uptime;
+    use std::sync::atomic::AtomicUsize;
+    use tokio::time::{advance, sleep};
+    const S: Duration = Duration::from_secs(1);
+
+    fn slow(id: u64, start: Instant) -> JobFuture {
+        Box::pin(async move {
+            sleep(Duration::from_millis(750)).await;
+            uptime(id, start).await
+        })
+    }
+
+    fn reconcile(s: &Scheduler, due: u64) {
+        let c = &s.counts;
+        assert_eq!(
+            s.next_id,
+            c.successful + c.failed + c.timed_out + c.cancelled
+        );
+        assert_eq!(due, s.next_id + c.missed + c.discarded);
+        assert!(s.running.is_empty());
+        assert!(
+            s.tasks
+                .iter()
+                .all(|t| t.pending.is_none() && t.active.is_none())
+        );
+        let mut totals = [0; 6];
+        for t in &s.tasks {
+            let c = &t.counts;
+            for (sum, n) in totals.iter_mut().zip([
+                c.successful,
+                c.failed,
+                c.timed_out,
+                c.cancelled,
+                c.missed,
+                c.discarded,
+            ]) {
+                *sum += n;
+            }
+        }
+        assert_eq!(
+            totals,
+            [
+                c.successful,
+                c.failed,
+                c.timed_out,
+                c.cancelled,
+                c.missed,
+                c.discarded
+            ]
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn staggered_600_seconds() {
+        let mut s = fixture();
+        s.register("a", S, 2 * S, slow).unwrap();
+        s.register("b", S, 2 * S, uptime).unwrap();
+        let offset = s.tasks[1].next - s.start;
+        assert_eq!(offset.as_millis(), 618);
+        s.run(30 * S, async {
+            sleep(600 * S).await;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        for t in &s.tasks {
+            assert_eq!(t.counts.successful, 600);
+            assert_eq!(
+                t.last_success.unwrap() - s.start,
+                599 * S + Duration::from_millis(750)
+            );
+        }
+        reconcile(&s, 1200);
+        println!(
+            "staggered: 600 each, final B wait {:?}, {:?}",
+            s.tasks[1].last_success.unwrap() - s.start - 599 * S - offset,
+            s.counts
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn round_robin_ties_and_sustained_pressure() {
+        let mut s = fixture();
+        s.capacity = 4;
+        for name in ["a", "b", "c", "d"] {
+            s.register(name, S, S, slow).unwrap();
+        }
+        for t in &mut s.tasks {
+            t.next = s.start;
+        }
+        s.run(S, async {
+            sleep(300 * S + Duration::from_millis(1)).await;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        for t in &s.tasks {
+            assert_eq!(t.counts.successful, 100);
+        }
+        reconcile(&s, 1204);
+        println!("ties: 100 each {:?}", s.counts);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn different_periods_reconsidered_on_completion() {
+        let mut s = fixture();
+        s.register("slow", S, S, slow).unwrap();
+        s.register("quick", 2 * S, S, uptime).unwrap();
+        s.run(S, async {
+            sleep(10 * S).await;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        assert_eq!(s.tasks[0].counts.successful, 10);
+        assert_eq!(s.tasks[1].counts.successful, 5);
+        assert_eq!(
+            s.tasks[1].last_success.unwrap() - s.start,
+            Duration::from_millis(9750)
+        );
+        reconcile(&s, 15);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn maximum_saturation() {
+        static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+        static PEAK: AtomicUsize = AtomicUsize::new(0);
+        struct Guard;
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                ACTIVE.fetch_sub(1, Relaxed);
+            }
+        }
+        fn busy(id: u64, start: Instant) -> JobFuture {
+            Box::pin(async move {
+                let _guard = Guard;
+                PEAK.fetch_max(ACTIVE.fetch_add(1, Relaxed) + 1, Relaxed);
+                sleep(Duration::from_millis(223)).await;
+                uptime(id, start).await
+            })
+        }
+        let mut s = fixture();
+        s.capacity = 256;
+        s.limit = 16;
+        for i in 0..256 {
+            s.register(
+                Box::leak(format!("fixture-{i}").into_boxed_str()),
+                S,
+                S,
+                busy,
+            )
+            .unwrap();
+        }
+        assert!(s.register("257", S, S, busy).is_err());
+        s.run(S, async {
+            sleep(60 * S).await;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        assert_eq!(ACTIVE.load(Relaxed), 0);
+        assert_eq!(PEAK.load(Relaxed), 16);
+        assert!(s.tasks.iter().all(|t| t.counts.successful > 0));
+        reconcile(&s, 15360);
+        println!(
+            "max concurrency {} admissions {} {:?}",
+            PEAK.load(Relaxed),
+            s.next_id,
+            s.counts
+        );
+    }
+    #[tokio::test(start_paused = true)]
+    async fn jump_and_stop_with_pending() {
+        let mut s = fixture();
+        s.register("pending", S, 10 * S, pending).unwrap();
+        s.dispatch(s.start);
+        s.dispatch(s.start + 86400 * S);
+        assert_eq!(s.counts.missed, 86399);
+        assert_eq!(s.tasks[0].next, s.start + 86401 * S);
+        assert_eq!(s.next_id, 1);
+        s.drain().await.unwrap();
+        assert_eq!((s.counts.cancelled, s.counts.discarded), (1, 1));
+        reconcile(&s, 86401);
+    }
+    #[tokio::test(start_paused = true)]
+    async fn stop_prevents_admission() {
+        let mut s = fixture();
+        s.register("quick", S, S, uptime).unwrap();
+        s.stop.store(true, Relaxed);
+        s.dispatch(s.start);
+        s.run(S, std::future::pending()).await.unwrap();
+        reconcile(&s, 0);
+    }
+
+    fn late(id: u64, start: Instant) -> JobFuture {
+        Box::pin(async move {
+            sleep(2 * S).await;
+            uptime(id, start).await
+        })
+    }
+    fn late_error(_: u64, _: Instant) -> JobFuture {
+        Box::pin(async {
+            sleep(2 * S).await;
+            Err(Failure::Read)
+        })
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn deadline_boundary_and_delayed_wakeup() {
+        for (job, delay, timeout) in [
+            (slow as Job, Duration::from_millis(999), 0),
+            (slow, S, 1),
+            (slow, S + Duration::from_millis(1), 1),
+            (late, 3 * S, 1),
+            (late_error, 3 * S, 1),
+        ] {
+            let mut s = fixture();
+            s.register("deadline", 4 * S, S, job).unwrap();
+            s.dispatch(s.start);
+            tokio::task::yield_now().await;
+            advance(delay).await;
+            let done = s.running.join_next_with_id().await.unwrap();
+            assert_eq!(done.as_ref().unwrap().1.0 - s.start, delay);
+            s.finish(done);
+            assert_eq!(
+                (s.counts.timed_out, s.counts.successful, s.counts.failed),
+                (timeout, 1 - timeout, 0)
+            );
+            reconcile(&s, 1);
+            println!("delay {delay:?} {:?}", s.counts);
+        }
+    }
+    #[tokio::test(start_paused = true)]
+    async fn cancellation_and_unjoined_completion() {
+        for (job, success) in [(pending as Job, 0), (uptime, 1)] {
+            let mut s = fixture();
+            s.register("drain", S, S, job).unwrap();
+            s.dispatch(s.start);
+            tokio::task::yield_now().await;
+            advance(Duration::from_millis(if success == 1 { 1100 } else { 999 })).await;
+            assert_eq!(s.running.len(), 1);
+            s.drain().await.unwrap();
+            assert_eq!(s.counts.successful, success);
+            assert_eq!(s.counts.cancelled, 1 - success);
+            if success == 1 {
+                assert_eq!(s.tasks[0].last_success, Some(s.start));
+            }
+            reconcile(&s, 1);
+        }
     }
 }

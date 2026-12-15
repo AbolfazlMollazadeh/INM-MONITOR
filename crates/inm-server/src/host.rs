@@ -15,9 +15,44 @@ fn clean(value: &str) -> Option<String> {
     (!v.is_empty() && v.len() <= 256 && !v.chars().any(char::is_control)).then(|| v.to_owned())
 }
 fn os_name(file: &str) -> Option<String> {
-    file.lines()
-        .find_map(|line| line.strip_prefix("PRETTY_NAME="))
-        .and_then(|v| clean(v.trim_matches(['"', '\''])))
+    let mut fields = file
+        .lines()
+        .filter_map(|line| line.strip_prefix("PRETTY_NAME="));
+    let raw = fields.next()?;
+    if fields.next().is_some() || raw.chars().any(char::is_control) {
+        return None;
+    }
+    let mut output = String::new();
+    if let Some(inner) = raw.strip_prefix('\'') {
+        let inner = inner.strip_suffix('\'')?;
+        if inner.contains('\'') {
+            return None;
+        }
+        output.push_str(inner);
+    } else {
+        let quoted = raw.starts_with('"');
+        let value = if quoted {
+            raw.strip_prefix('"')?.strip_suffix('"')?
+        } else {
+            raw
+        };
+        let mut chars = value.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => {
+                    let escaped = chars.next()?;
+                    if quoted && !matches!(escaped, '"' | '\\' | '$' | '`') {
+                        output.push('\\');
+                    }
+                    output.push(escaped);
+                }
+                '"' | '$' | '`' => return None,
+                c if !quoted && !c.is_alphanumeric() && !".-_".contains(c) => return None,
+                _ => output.push(c),
+            }
+        }
+    }
+    clean(&output)
 }
 impl Host {
     pub fn collect(os_path: &str, start: SystemTime) -> Self {
@@ -58,5 +93,56 @@ mod tests {
         if let Ok(actual) = std::fs::read_to_string("/proc/sys/kernel/osrelease") {
             assert_eq!(host.kernel.as_deref(), Some(actual.trim()));
         }
+    }
+
+    #[test]
+    fn release_grammar() {
+        for (field, expected) in [
+            ("'Test \"Sample\"'", "Test \"Sample\""),
+            (r#""A \"Quoted\" OS""#, "A \"Quoted\" OS"),
+            (r#""a\\b\$c""#, "a\\b$c"),
+            ("Linux-2.0", "Linux-2.0"),
+            ("'Édition'", "Édition"),
+            (r"Example\ OS", "Example OS"),
+        ] {
+            assert_eq!(
+                os_name(&format!("PRETTY_NAME={field}")).as_deref(),
+                Some(expected)
+            );
+        }
+        for bad in [
+            "",
+            "'unterminated",
+            "\"bad",
+            "'two'parts",
+            "bad\tvalue",
+            "\u{1b}bad",
+            "$HOME",
+            "'test'\nPRETTY_NAME=test",
+            r#"bad"quote"#,
+        ] {
+            assert_eq!(os_name(&format!("PRETTY_NAME={bad}")), None);
+        }
+        assert!(os_name(&format!("PRETTY_NAME={}", "A".repeat(257))).is_none());
+    }
+    #[test]
+    fn unavailable_release_file() {
+        use std::{fs, io::Write};
+        let path = std::env::temp_dir().join(format!("inm-release-{}", std::process::id()));
+        let mut f = fs::File::create_new(&path).unwrap();
+        f.write_all(&[0xff]).unwrap();
+        assert!(
+            Host::collect(path.to_str().unwrap(), SystemTime::now())
+                .os
+                .is_none()
+        );
+        f.set_len(0).unwrap();
+        f.write_all(&[b'A'; 16385]).unwrap();
+        assert!(
+            Host::collect(path.to_str().unwrap(), SystemTime::now())
+                .os
+                .is_none()
+        );
+        fs::remove_file(path).unwrap();
     }
 }

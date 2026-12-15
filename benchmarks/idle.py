@@ -31,7 +31,7 @@ try:
     time.sleep(1)
     start = time.monotonic()
     initial = ticks()
-    rss, hwm, threads = [], [], []
+    rss, hwm, threads, fds = [], [], [], []
     for second in range(1, 33):
         time.sleep(max(0, start + second - time.monotonic()))
         if process.poll() is not None:
@@ -41,10 +41,12 @@ try:
         if "VmHWM" in fields:
             hwm.append(int(fields["VmHWM"].split()[0]))
         threads.append(int(fields["Threads"]))
+        fds.append(len(list((proc / "fd").iterdir())))
     delta = ticks() - initial
     elapsed = time.monotonic() - start
     print("seconds", elapsed, "samples", len(rss), "threads", sorted(set(threads)))
     print("RSS KiB min/mean/max", min(rss), statistics.mean(rss), max(rss))
+    print("FD first/min/max/last", fds[0], min(fds), max(fds), fds[-1])
     print("HWM KiB", max(hwm, default=None))
     print("CPU ticks", delta, "percent", 100 * delta / os.sysconf("SC_CLK_TCK") / elapsed)
     before = time.monotonic()
@@ -55,5 +57,7 @@ try:
         raise RuntimeError("unclean shutdown")
 finally:
     if process.poll() is None:
-        process.kill()
-        process.wait()
+        try:
+            process.kill()
+        finally:
+            process.wait(timeout=5)

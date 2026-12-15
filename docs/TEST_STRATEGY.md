@@ -37,3 +37,11 @@ These are acceptance scenarios for later phases. The engine tests cover internal
 | Debian 13 | Pending | Pending |
 
 Require native locked builds, tests, service lifecycle, offline upgrade, rollback and data-preservation evidence per cell. A local library test cannot certify a platform.
+
+## Phase 1 remediation regressions
+
+Run the locked workspace suite on stable and exact 1.85.0, then repeat with INM_HEALTH_SECS=0. Run the scheduler subset with all three runtime overrides invalid. Scheduler fixtures construct Config directly. Only child commands receive environment changes.
+
+Use paused Tokio time for the 600-second staggered reproduction, four competing tasks, differing periods, 256 registrations with 16 active slots, large jumps and shutdown reconciliation. Advance past both timers together, including late errors. Test completion just before the deadline, at equality and after it. Joining a previously completed job late must preserve its result.
+
+Run `cargo test --release --workspace --locked` for executable regressions. Use private FIFO fixtures with kill and mkfifo, no shell. Keep blocked readers open without draining until the tested child exits. Use separate recovery tests to observe delivery errors and queue overflow. Check SIGINT and SIGTERM after reader loss, closed CLI streams, pending tasks, termination during active work and cleanup on test unwind. Capture at most 64 KiB per conventional CLI stream, draining excess. Conventional command waits and forced cleanup each have a five-second limit. The intentional pressure observation lasts 13 seconds. Test output paths and child reaping independently of the logger's own diagnostics.

@@ -9,6 +9,7 @@ pub const DEFAULT: &str = include_str!("../../../configs/inm-monitor.toml");
 
 #[derive(Debug)]
 pub struct Config {
+    pub targets: Vec<crate::network::Target>,
     pub mode: DeploymentMode,
     pub instance: String,
     pub log_level: Level,
@@ -120,7 +121,7 @@ fn parse(
     };
     let mode = match string("mode")? {
         "standalone" => DeploymentMode::Standalone,
-        "remote-panel" | "distributed" => return Err("unsupported deployment mode in Phase 1"),
+        "remote-panel" | "distributed" => return Err("unsupported deployment mode"),
         _ => return Err("invalid mode, expected standalone"),
     };
     let instance = string("instance")?;
@@ -141,7 +142,12 @@ fn parse(
     if max_concurrent > max_tasks {
         return Err("max_concurrent exceeds max_tasks");
     }
+    let targets = crate::network::parse(&table["targets"])?;
+    if targets.len() >= max_tasks {
+        return Err("reserve a task slot for uptime");
+    }
     Ok(Config {
+        targets,
         mode,
         instance: instance.into(),
         log_level: match string("log_level")? {

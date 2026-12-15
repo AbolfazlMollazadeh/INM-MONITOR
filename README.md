@@ -4,11 +4,11 @@
 
 An independent open-source project in the INMAPP ecosystem for network and infrastructure intelligence. The planned Rust platform combines local Linux measurements with optional VPN panel summaries and distributed observations to help operators investigate outages and capacity pressure.
 
-**Phase 1 local remediation, pending independent regression review and publication.** The Linux executable validates configuration, checks local prerequisites, schedules process uptime observations and reports internal health. Standalone is the only supported mode.
+**Experimental development branch.** See [local checks](docs/LOCAL_CHECKS.md) for outbound configuration and build prerequisites. The Linux executable validates configuration, checks local prerequisites, schedules process uptime observations and reports internal health. Standalone is the only supported mode.
 
 **Verified locally** on x86_64 Linux with stable Rust and Rust 1.85.0. See the [core engine guide](docs/CORE_ENGINE.md) for test evidence, the idle smoke measurement and limitations. Hosted CI evidence for Phase 0 does not cover this branch.
 
-**Planned** network probes, infrastructure monitoring, read-only VPN integrations, agents, diagnosis, alerts, dashboard, installer and public pages remain unavailable.
+**Planned** infrastructure monitoring, read-only VPN integrations, agents, diagnosis, alerts, dashboard, installer and public pages remain unavailable.
 
 ## Build and test
 

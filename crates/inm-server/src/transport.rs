@@ -1,0 +1,410 @@
+//! Narrow pinned transports. DNS replies and redirects never authorize a connection.
+pub use crate::security::{Grant, Protocol, authorize};
+pub type Tls = Option<SslConnector>;
+use openssl::{
+    asn1::Asn1Time,
+    ssl::{SslConnector, SslMethod, SslVersion},
+};
+use std::{pin::Pin, process::Stdio};
+use tokio::{
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
+    net::{TcpStream, UdpSocket},
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    Connect,
+    Timeout,
+    Protocol,
+    Dns,
+    Tls,
+    Http(u16),
+    Limit,
+    Unsupported,
+    NoReply,
+    Local,
+}
+type Result<T> = std::result::Result<T, Error>;
+#[derive(Default, Debug)]
+pub struct Reply {
+    pub expiry: Option<String>,
+    pub hops: Option<usize>,
+    pub echo: Option<Vec<u64>>,
+}
+pub fn tls() -> Result<SslConnector> {
+    let mut b = SslConnector::builder(SslMethod::tls_client()).map_err(|_| Error::Tls)?;
+    b.set_min_proto_version(Some(SslVersion::TLS1_2))
+        .map_err(|_| Error::Tls)?;
+    Ok(b.build())
+}
+pub async fn exchange(g: &Grant, ssl: Option<&SslConnector>) -> Result<Reply> {
+    use Protocol::*;
+    let mut report = Reply::default();
+    match g.protocol() {
+        Icmp | Trace => return diagnostic(g).await,
+        Dns => dns(g).await?,
+        Tcp | Http | Https => {
+            let socket = TcpStream::connect(g.address())
+                .await
+                .map_err(|_| Error::Connect)?;
+            if socket.peer_addr().ok() != Some(g.address()) {
+                return Err(Error::Connect);
+            }
+            if g.protocol() == Https {
+                let cfg = ssl.ok_or(Error::Tls)?.configure().map_err(|_| Error::Tls)?;
+                let ssl = cfg.into_ssl(g.host()).map_err(|_| Error::Tls)?;
+                let mut stream =
+                    tokio_openssl::SslStream::new(ssl, socket).map_err(|_| Error::Tls)?;
+                Pin::new(&mut stream)
+                    .connect()
+                    .await
+                    .map_err(|_| Error::Tls)?;
+                let cert = stream.ssl().peer_certificate().ok_or(Error::Tls)?;
+                let now = Asn1Time::days_from_now(0).map_err(|_| Error::Tls)?;
+                if cert.not_before() > now || cert.not_after() <= now {
+                    return Err(Error::Tls);
+                }
+                report.expiry = Some(cert.not_after().to_string());
+                http(stream, g).await?;
+            } else if g.protocol() == Http {
+                http(socket, g).await?
+            }
+        }
+    }
+    Ok(report)
+}
+async fn http(mut stream: impl AsyncRead + AsyncWrite + Unpin, g: &Grant) -> Result<()> {
+    let request = format!(
+        "HEAD / HTTP/1.1\r\nHost: {}:{}\r\nConnection: close\r\n\r\n",
+        g.host(),
+        g.address().port()
+    );
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .map_err(|_| Error::Protocol)?;
+    let mut buf = [0; 8192];
+    let mut used = 0;
+    loop {
+        if used == buf.len() {
+            return Err(Error::Limit);
+        }
+        let n = stream
+            .read(&mut buf[used..])
+            .await
+            .map_err(|_| Error::Protocol)?;
+        if n == 0 {
+            return Err(Error::Protocol);
+        }
+        used += n;
+        if buf[..used].windows(4).any(|s| s == b"\r\n\r\n") {
+            break;
+        }
+    }
+    let status = std::str::from_utf8(&buf[..12]).map_err(|_| Error::Protocol)?;
+    if !matches!(&buf[..9], b"HTTP/1.1 " | b"HTTP/1.0 ") || !matches!(buf[12], b' ' | b'\r') {
+        return Err(Error::Protocol);
+    }
+    let code = status[9..].parse().map_err(|_| Error::Protocol)?;
+    if (200..300).contains(&code) {
+        Ok(())
+    } else {
+        Err(Error::Http(code))
+    }
+}
+
+// One standard A question. Require the echoed question and a direct IN A
+// answer for that exact owner. Unsupported encodings fail closed.
+async fn dns(g: &Grant) -> Result<()> {
+    let bind = if g.address().is_ipv4() {
+        "0.0.0.0:0"
+    } else {
+        "[::]:0"
+    };
+    let socket = UdpSocket::bind(bind).await.map_err(|_| Error::Local)?;
+    socket
+        .connect(g.address())
+        .await
+        .map_err(|_| Error::Connect)?;
+    let mut q = vec![0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+    openssl::rand::rand_bytes(&mut q[..2]).map_err(|_| Error::Local)?;
+    for l in g.host().split('.') {
+        q.push(l.len() as u8);
+        q.extend(l.as_bytes())
+    }
+    q.extend([0, 0, 1, 0, 1]);
+    socket.send(&q).await.map_err(|_| Error::Connect)?;
+    let mut buf = [0u8; 513];
+    let n = socket.recv(&mut buf).await.map_err(|_| Error::Dns)?;
+    let b = &buf[..n];
+    if n > 512 {
+        return Err(Error::Limit);
+    }
+    if n < q.len() + 16
+        || b[..2] != q[..2]
+        || b[2] & 0xfa != 0x80
+        || b[3] & 15 != 0
+        || b[4..6] != [0, 1]
+        || b[6..8] == [0, 0]
+        || b[12..q.len()] != q[12..]
+    {
+        return Err(Error::Dns);
+    }
+    let a = &b[q.len()..];
+    if a[..6] != [192, 12, 0, 1, 0, 1] || a[10..12] != [0, 4] {
+        return Err(Error::Dns);
+    }
+    Ok(())
+}
+
+async fn diagnostic(g: &Grant) -> Result<Reply> {
+    let trace = g.protocol() == Protocol::Trace;
+    let mut cmd = tokio::process::Command::new(if trace {
+        "/usr/bin/traceroute"
+    } else {
+        "/usr/bin/ping"
+    });
+    cmd.env_clear()
+        .env("LC_ALL", "C")
+        .arg(if g.address().is_ipv4() { "-4" } else { "-6" });
+    if trace {
+        cmd.args(["-n", "-I", "-q", "1", "-m", "12", "-w", "1"]);
+    } else {
+        cmd.args(["-n", "-c", "3", "-i", "1", "-W", "1", "-w", "5"]);
+    }
+    let mut child = cmd
+        .arg(g.address().ip().to_string())
+        .kill_on_drop(true)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|_| Error::Unsupported)?;
+    let mut bytes = Vec::new();
+    child
+        .stdout
+        .take()
+        .ok_or(Error::Local)?
+        .take(8193)
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(|_| Error::Local)?;
+    if bytes.len() > 8192 {
+        return Err(Error::Limit);
+    }
+    let status = child.wait().await.map_err(|_| Error::Local)?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| Error::Protocol)?;
+    if trace {
+        if !status.success() {
+            return Err(Error::Unsupported);
+        }
+        let hops = text
+            .lines()
+            .filter(|l| {
+                l.split_whitespace()
+                    .nth(1)
+                    .is_some_and(|s| s.parse::<std::net::IpAddr>().is_ok())
+            })
+            .count();
+        if hops == 0 {
+            return Err(Error::NoReply);
+        }
+        return Ok(Reply {
+            hops: Some(hops),
+            ..Default::default()
+        });
+    }
+    if !matches!(status.code(), Some(0 | 1)) {
+        return Err(Error::Unsupported);
+    }
+    Ok(Reply {
+        echo: Some(echo(text)?),
+        ..Default::default()
+    })
+}
+fn echo(text: &str) -> Result<Vec<u64>> {
+    let summary = text
+        .lines()
+        .find(|l| l.starts_with("3 packets transmitted, "))
+        .ok_or(Error::Protocol)?;
+    let received = summary
+        .split_whitespace()
+        .nth(3)
+        .and_then(|v| v.parse::<usize>().ok())
+        .ok_or(Error::Protocol)?;
+    let times: Vec<_> = text
+        .lines()
+        .filter(|l| l.contains("icmp_seq=") && !l.contains("DUP!"))
+        .filter_map(|l| {
+            l.split_whitespace()
+                .find_map(|v| v.strip_prefix("time=")?.parse::<f64>().ok())
+        })
+        .filter(|v| v.is_finite() && *v >= 0.)
+        .map(|v| (v * 1000.).round() as u64)
+        .collect();
+    if times.len() != received || received > 3 {
+        return Err(Error::Protocol);
+    }
+    Ok(times)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::net::TcpListener;
+    #[test]
+    fn ping_summary() {
+        assert_eq!(echo("64 bytes from test: icmp_seq=1 ttl=64 time=1.500 ms\n3 packets transmitted, 1 received, 66% packet loss").unwrap(),[1500]);
+        assert!(echo("2 packets transmitted, 0 received").is_err());
+        assert_eq!(echo("3 packets transmitted, 0 received").unwrap().len(), 0);
+    }
+    #[tokio::test]
+    async fn pinned_http_and_tcp() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let tcp = authorize("tcp", "127.0.0.1", port, "", true).unwrap();
+        exchange(&tcp, None).await.unwrap();
+        listener.accept().await.unwrap();
+        for (code, expected) in [
+            (200, None),
+            (302, Some(Error::Http(302))),
+            (503, Some(Error::Http(503))),
+        ] {
+            let g = authorize("http", "127.0.0.1", port, "fixture.invalid", true).unwrap();
+            let server = async {
+                let (mut client, _) = listener.accept().await.unwrap();
+                let mut buf = [0; 512];
+                let n = client.read(&mut buf).await.unwrap();
+                assert!(buf[..n].starts_with(b"HEAD / HTTP/1.1\r\nHost: fixture.invalid:"));
+                client
+                    .write_all(
+                        format!("HTTP/1.1 {code} Test\r\nLocation: http://blocked.invalid\r\n\r\n")
+                            .as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+            };
+            let (out, _) = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+                tokio::join!(exchange(&g, None), server)
+            })
+            .await
+            .unwrap();
+            assert_eq!(out.err(), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn udp_requires_valid_answer() {
+        let server = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let g = authorize(
+            "dns",
+            "127.0.0.1",
+            server.local_addr().unwrap().port(),
+            "fixture.invalid",
+            true,
+        )
+        .unwrap();
+        for valid in [true, false] {
+            let fixture = async {
+                let mut b = [0; 512];
+                let (n, peer) = server.recv_from(&mut b).await.unwrap();
+                b[2] = 0x81;
+                b[7] = 1;
+                if !valid {
+                    b[0] ^= 1
+                }
+                b[n..n + 16]
+                    .copy_from_slice(&[192, 12, 0, 1, 0, 1, 0, 0, 0, 5, 0, 4, 192, 0, 2, 1]);
+                server.send_to(&b[..n + 16], peer).await.unwrap();
+            };
+            let (out, _) = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+                tokio::join!(exchange(&g, None), fixture)
+            })
+            .await
+            .unwrap();
+            assert_eq!(out.is_ok(), valid);
+        }
+    }
+}
+
+#[cfg(test)]
+mod certificate_tests {
+    use super::*;
+    use openssl::{
+        pkey::PKey,
+        rsa::Rsa,
+        ssl::{Ssl, SslAcceptor},
+        x509::{X509, X509NameBuilder, extension::SubjectAlternativeName},
+    };
+    #[tokio::test]
+    async fn tls_identity_and_expiry() {
+        let key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
+        let mut name = X509NameBuilder::new().unwrap();
+        name.append_entry_by_text("CN", "fixture.invalid").unwrap();
+        let name = name.build();
+        let mut cert = X509::builder().unwrap();
+        cert.set_version(2).unwrap();
+        cert.set_pubkey(&key).unwrap();
+        cert.set_subject_name(&name).unwrap();
+        cert.set_issuer_name(&name).unwrap();
+        cert.set_not_before(&Asn1Time::days_from_now(0).unwrap())
+            .unwrap();
+        cert.set_not_after(&Asn1Time::days_from_now(1).unwrap())
+            .unwrap();
+        cert.append_extension(
+            SubjectAlternativeName::new()
+                .dns("fixture.invalid")
+                .build(&cert.x509v3_context(None, None))
+                .unwrap(),
+        )
+        .unwrap();
+        cert.sign(&key, openssl::hash::MessageDigest::sha256())
+            .unwrap();
+        let cert = cert.build();
+        let mut accept = SslAcceptor::mozilla_intermediate(SslMethod::tls_server()).unwrap();
+        accept.set_certificate(&cert).unwrap();
+        accept.set_private_key(&key).unwrap();
+        let accept = accept.build();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        for (trust, host, success) in [
+            (false, "fixture.invalid", false),
+            (true, "wrong.invalid", false),
+            (true, "fixture.invalid", true),
+        ] {
+            let mut c = SslConnector::builder(SslMethod::tls_client()).unwrap();
+            if trust {
+                c.cert_store_mut().add_cert(cert.clone()).unwrap()
+            }
+            let c = c.build();
+            let g = authorize(
+                "https",
+                "127.0.0.1",
+                listener.local_addr().unwrap().port(),
+                host,
+                true,
+            )
+            .unwrap();
+            let server = async {
+                let (client, _) = listener.accept().await.unwrap();
+                let mut stream =
+                    tokio_openssl::SslStream::new(Ssl::new(accept.context()).unwrap(), client)
+                        .unwrap();
+                if Pin::new(&mut stream).accept().await.is_ok() {
+                    let mut buf = [0; 512];
+                    assert!(stream.read(&mut buf).await.unwrap() > 0);
+                    stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+                }
+            };
+            let (out, _) = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+                tokio::join!(exchange(&g, Some(&c)), server)
+            })
+            .await
+            .unwrap();
+            if success {
+                assert_eq!(out.unwrap().expiry, Some(cert.not_after().to_string()))
+            } else {
+                assert_eq!(out.err(), Some(Error::Tls))
+            }
+        }
+    }
+}

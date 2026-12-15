@@ -44,6 +44,7 @@ pub enum Provenance {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unit {
+    Microseconds,
     Seconds,
     Bytes,
     Count,
@@ -51,6 +52,7 @@ pub enum Unit {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Failure {
+    Unsupported,
     Timeout,
     Read,
     Invalid,

@@ -2,10 +2,13 @@
 mod config;
 mod host;
 mod logging;
+mod network;
 mod scheduler;
+mod security;
 #[cfg(test)]
 #[path = "../tests/support/mod.rs"]
 mod support;
+mod transport;
 
 use config::Config;
 use host::Host;
@@ -29,7 +32,7 @@ type Result<T> = std::result::Result<T, &'static str>;
 const HELP: &str = "inm-monitor — Monitor. Detect. Understand.
 Usage: inm-monitor --help | --version | config print-default
        inm-monitor run | doctor | config validate [--config FILE] [--set key=value]...
-Only standalone local engine health is available.";
+Standalone runtime and explicitly authorized outbound checks.";
 
 fn uptime(id: u64, start: Instant) -> scheduler::JobFuture {
     Box::pin(async move {
@@ -84,6 +87,34 @@ async fn engine(config: Config, host: Host, start: Instant, doctor: bool) -> Res
     }
     let mut scheduler = Scheduler::new(&config, start, !host.complete());
     scheduler.register("process.uptime", config.health, config.deadline, uptime)?;
+    let tls = network::prepare(&config.targets)?;
+    for target in config.targets {
+        let name = format!("outbound.{}", target.name);
+        let tls = tls.clone();
+        scheduler.register(&name, target.interval, target.deadline, move |id, _| {
+            let target = target.clone();
+            let tls = tls.clone();
+            Box::pin(async move {
+                let (observed_at, elapsed_us) =
+                    target.measure(&tls).await.map_err(|e| match e {
+                        transport::Error::Timeout => Failure::Timeout,
+                        transport::Error::Unsupported => Failure::Unsupported,
+                        _ => Failure::Read,
+                    })?;
+                Ok(Observation {
+                    id: ObservationId(id),
+                    metric: MetricId::new("network.elapsed_us").ok_or(Failure::Invalid)?,
+                    source: SourceId::new("local-process").ok_or(Failure::Invalid)?,
+                    observed_at,
+                    scope: Scope::Outbound,
+                    provenance: Provenance::Local,
+                    unit: Unit::Microseconds,
+                    availability: Availability::Measured(Value::Unsigned(elapsed_us)),
+                    freshness: Freshness::Fresh,
+                })
+            })
+        })?;
+    }
     scheduler.stop = Arc::clone(&stop);
     scheduler.run(config.health, wait_for_stop(stop)).await
 }
@@ -142,8 +173,12 @@ fn cli(sink: &logging::Sink) -> std::result::Result<(), (u8, &'static str)> {
         .finish();
     let _guard = tracing::subscriber::set_default(subscriber);
     let host = Host::collect(&config.os_release_path, started);
-    let rt = Builder::new_current_thread()
-        .enable_all()
+    let mut builder = Builder::new_current_thread();
+    builder.enable_time();
+    if !config.targets.is_empty() && command == "run" {
+        builder.enable_io();
+    }
+    let rt = builder
         .build()
         .map_err(|_| (1, "runtime initialization failed"))?;
     rt.block_on(engine(config, host, start, command == "doctor"))

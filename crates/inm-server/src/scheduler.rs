@@ -13,15 +13,16 @@ use tokio::{
 
 type Outcome = std::result::Result<Observation, Failure>;
 pub type JobFuture = Pin<Box<dyn Future<Output = Outcome> + Send>>;
+#[cfg(test)]
 pub type Job = fn(u64, Instant) -> JobFuture;
 
 struct Task {
-    name: &'static str,
+    name: String,
     interval: Duration,
     deadline: Duration,
     next: Instant,
     active: Option<Id>,
-    job: Job,
+    job: Arc<dyn Fn(u64, Instant) -> JobFuture + Send + Sync>,
     failed: bool,
     pending: Option<Instant>,
     counts: Counts,
@@ -85,10 +86,10 @@ impl Scheduler {
 
     pub fn register(
         &mut self,
-        name: &'static str,
+        name: &str,
         interval: Duration,
         deadline: Duration,
-        job: Job,
+        job: impl Fn(u64, Instant) -> JobFuture + Send + Sync + 'static,
     ) -> Result<()> {
         if self.state != State::Starting
             || name.is_empty()
@@ -107,12 +108,12 @@ impl Scheduler {
         // Golden-ratio spacing spreads equal periods without changing existing phases.
         let offset = interval.mul_f64((self.tasks.len() as f64 * 0.61803398875).fract());
         self.tasks.push(Task {
-            name,
+            name: name.into(),
             interval,
             deadline,
             next: Instant::now() + offset,
             active: None,
-            job,
+            job: Arc::new(job),
             failed: false,
             pending: None,
             counts: Counts::default(),
@@ -195,7 +196,7 @@ impl Scheduler {
             };
             self.next_id += 1;
             let id = self.next_id;
-            let job = task.job;
+            let job = task.job.clone();
             let start = self.start;
             let admitted = Instant::now();
             let end = admitted + task.deadline;
@@ -203,7 +204,7 @@ impl Scheduler {
                 component = "scheduler",
                 event = "dispatch",
                 wait_ms = admitted.saturating_duration_since(due).as_millis() as u64,
-                task = task.name,
+                task = %task.name,
                 id
             );
             let handle = self.running.spawn(async move {
@@ -266,7 +267,7 @@ impl Scheduler {
                 tracing::debug!(
                     component = "scheduler",
                     event = "sample",
-                    task = task.name,
+                    task = %task.name,
                     metric = sample.metric.as_str(),
                     observation = sample.id.0,
                     observed_at = ?sample.observed_at,
@@ -282,7 +283,7 @@ impl Scheduler {
                     },
                 };
                 if !task.failed {
-                    tracing::warn!(component="scheduler",event="task_failure",task=task.name,error=?err);
+                    tracing::warn!(component="scheduler",event="task_failure",task=%task.name,error=?err);
                 }
                 task.failed = true;
                 self.last_error = Some(err);
@@ -384,6 +385,7 @@ mod tests {
     pub(super) fn fixture() -> Scheduler {
         let c = config::Config {
             mode: Default::default(),
+            targets: vec![],
             instance: "fixture".into(),
             log_level: tracing::Level::INFO,
             max_tasks: 2,

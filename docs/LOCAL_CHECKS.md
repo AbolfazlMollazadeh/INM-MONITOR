@@ -1,0 +1,27 @@
+# Experimental Linux checks
+
+Use a trusted local configuration and run the binary without privileges. Start with configs/inm-monitor.toml, remove the empty targets assignment and append a grant for each operator-authorized service. Each grant schedules one local outbound job. No network target is enabled by default.
+
+```toml
+[[targets]]
+name = "web"
+group = "international"
+protocol = "https"
+ip = "192.0.2.1"
+host = "example.invalid"
+port = 443
+interval_secs = 60
+deadline_secs = 5
+```
+
+Replace the documentation address and name before use. Up to 32 targets share the scheduler's registered and concurrent limits. Reserve an uptime slot. Use unique 1–32 character lowercase ASCII names with digits or hyphens. Group is domestic or international, assigned by the operator. Interval 10–3600 s, deadline 1–60 s up to the interval. Trace requires at least 300 s. The exchange reserves 50 ms for result handling. The scheduler cutoff remains authoritative. INFO outbound events carry observation time, family, group, error and freshness lifetime in seconds. Use only within two periods capped at 300 seconds. A timeout or missing event supplies no current success.
+
+- tcp uses a numeric IP and nonzero port. http and https also require host and request HEAD /, require a 2xx status and limit headers to 8192 bytes. No redirects, proxies, bodies or compression. HTTPS requires verified hostname and chain using the local OpenSSL trust store, TLS 1.2 or newer and reports verified leaf expiry on success.
+- dns specifies a resolver address and port and queries host over UDP. Require a matching transaction, question and direct compressed IN A answer within 512 bytes. CNAME chains, truncation and other encodings are unsupported. No answer is used as a destination grant.
+- icmp and trace use port zero and omit host. Optional Linux iputils ping sends three numeric echo requests. Report losses out of three, min/mean/max RTT in microseconds and mean absolute difference between successive received RTTs as jitter. Fewer than two replies leave jitter unavailable. Optional Linux traceroute uses numeric ICMP mode, one query per hop up to 12 and reports responding hop count only. This is diagnostic evidence, never proof of service availability. Missing helpers or privileges can make collection unavailable. Install neither automatically.
+
+The operator explicitly pins each literal address, protocol and port. Set allow_private=true only for an authorized local or private endpoint. Keep metadata access and unauthorized routes blocked independently at the host. DNS names never determine routing. The config must be protected from untrusted writers. Restart to replace grants. Child tools use fixed paths and argument schemas, no shell, a cleared environment, capped output, kill-on-drop and Tokio child reaping. OS process scheduling and cleanup are best effort. No bandwidth tests or inbound assessment.
+
+## Build and ownership
+
+Linux builds require pkg-config, OpenSSL development headers, linker and CA roots. The server owns typed targets and injects bounded closures in place of static function pointers. The network module consumes only transport operations. Security issues immutable endpoint grants. Transport owns sockets, TLS and diagnostic execution. Core has no dependencies. The Linux tests use ephemeral loopback sockets and an ephemeral certificate. Denied loopback makes these tests fail.

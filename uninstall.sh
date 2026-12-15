@@ -6,9 +6,9 @@ cd "$root"
 exec 9>install.lock
 flock -n 9 || exit 1
 [[ $# == 0 || ( $# == 2 && $1 == --purge && $2 == DELETE ) ]] || exit 2
-if [[ -f service-managed ]]; then
-    systemctl --user disable --now inm-monitor.service
-    rm -f service-managed
+if systemctl --user is-active --quiet inm-monitor-trial.service 2>/dev/null; then
+    echo 'Stop the trial unit first / ابتدا سرویس آزمایشی را متوقف کنید' >&2
+    exit 1
 fi
 for exe in inm-monitor inm-agent; do
     path=$HOME/.local/bin/$exe

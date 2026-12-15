@@ -73,15 +73,16 @@ if [[ ! -d $dir ]]; then
     fi
     export GIT_NO_REPLACE_OBJECTS=1
     [[ $(git -C "$src" rev-parse "$rev^{commit}") == "$rev" ]] || die 'Revision unavailable'
+    git -C "$src" fsck --strict --no-dangling "$rev"
     mkdir "$tmp/source" "$tmp/build"
     git -C "$src" archive "$rev" | tar -xf - -C "$tmp/source"
     (
         cd "$tmp/source"
-        cargo build --workspace --locked --release --jobs 2
+        cargo build --workspace --locked --release --jobs 2 --target-dir target
         install -m700 target/release/inm-monitor "$tmp/build/engine"
-        if [[ -x target/release/inm-agent ]]; then install -m700 target/release/inm-agent "$tmp/build/"; fi
+        install -m700 target/release/inm-agent "$tmp/build/"
         install -m700 install.sh uninstall.sh "$tmp/build/"
-        if [[ -f menu.sh ]]; then install -m700 menu.sh "$tmp/build/inm-monitor"; else cp "$tmp/build/engine" "$tmp/build/inm-monitor"; fi
+        install -m700 menu.sh "$tmp/build/inm-monitor"
         cp configs/inm-monitor.toml "$tmp/build/default.toml"
         cd "$tmp/build"
         sha256sum ./* > SHA256SUMS
@@ -90,6 +91,18 @@ if [[ ! -d $dir ]]; then
 fi
 (cd "$dir" && sha256sum -c SHA256SUMS)
 [[ $mode == standalone || -x $dir/inm-agent ]] || die 'Distributed role unavailable'
+if [[ $mode == agent && ! -e agent.toml ]]; then
+    cat >agent.toml <<'AGENT'
+# Fill node and ip before running. No automatic remote destination.
+node = ""
+ip = ""
+port = 9443
+allow_private = false
+max_batches = 32
+max_bytes = 2097152
+retention_secs = 3600
+AGENT
+fi
 [[ -f config.toml ]] || install -m600 "$dir/default.toml" config.toml
 "$dir/engine" config validate --config config.toml
 "$dir/engine" doctor

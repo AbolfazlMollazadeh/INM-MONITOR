@@ -61,7 +61,7 @@ For non-production Ubuntu 22.04/24.04 or Debian 12/13, use an unprivileged accou
 ```bash
 umask 077
 trial=$(mktemp -d)
-git clone --branch phase-6/capacity-intelligence --single-branch https://github.com/AbolfazlMollazadeh/INM-MONITOR.git "$trial/source"
+git clone --branch phase-7/experimental-distributed --single-branch https://github.com/AbolfazlMollazadeh/INM-MONITOR.git "$trial/source"
 cd "$trial/source"
 cargo +1.85.0 build --release --locked
 bin="$trial/source/target/release/inm-monitor"

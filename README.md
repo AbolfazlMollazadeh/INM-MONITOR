@@ -1,16 +1,26 @@
-# INM-MONITOR
+# INM-MONITOR · [فارسی](README.fa.md)
 
 **Monitor. Detect. Understand.**
 
 An independent open-source project in the INMAPP ecosystem for network and infrastructure intelligence. The planned Rust platform combines local Linux measurements with optional VPN panel summaries and distributed observations to help operators investigate outages and capacity pressure.
 
-**Experimental development branch.** See [local checks](docs/LOCAL_CHECKS.md) for outbound configuration and build prerequisites. The Linux executable validates configuration, checks local prerequisites, schedules process uptime observations and reports internal health. Standalone is the only supported mode.
+**Experimental development branch.** See [local checks](docs/LOCAL_CHECKS.md) for outbound configuration and build prerequisites. The Linux executable validates configuration, checks local prerequisites, schedules process uptime observations and reports internal health. Standalone is the default. No separate agent is required. Read-only panel summaries expose only reported API metrics.
+
+[One-command and manual installation, menu, logs, updates and removal](docs/INSTALL.md) · [Secure enrollment](docs/AGENT.md) · [Iran-to-international deployment](docs/DISTRIBUTED_MONITORING.md) · [@aqabolbol](https://t.me/aqabolbol)
+
+```text
+Local Linux → standalone engine → snapshot / capacity
+Panel API → verified HTTPS → aggregate summary
+Optional agents → mutual TLS → receiver → nodes / compare
+```
+
+Run inm-monitor interactively for the bilingual menu. Select 14 to switch languages. Local testing covers Debian 13 AMD64 only. Keep the receiver private and use encrypted disks. This experimental build is not a production release.
 
 **Verified locally** on x86_64 Linux with stable Rust and Rust 1.85.0. See the [core engine guide](docs/CORE_ENGINE.md) for test evidence, the idle smoke measurement and limitations. Hosted CI evidence for Phase 0 does not cover this branch.
 
 **Experimental commands** include explicit outbound monitoring, Linux snapshots, evidence-file diagnosis, two [fixture-tested aggregate readers](docs/PANEL_COMPATIBILITY.md) and local capacity checks. See the [temporary VPS trial](docs/LOCAL_CHECKS.md#temporary-vps-trial). No live panel compatibility is claimed.
 
-**Planned** agents, alerts, dashboard, installer and public pages remain unavailable.
+**Planned** alerts, dashboard, production installer and public pages remain unavailable.
 
 ## Build and test
 

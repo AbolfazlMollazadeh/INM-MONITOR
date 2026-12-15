@@ -1,0 +1,43 @@
+# INM-MONITOR · [English](README.md)
+
+**Monitor. Detect. Understand.**
+
+ابزار مستقل متن‌باز خانواده INMAPP برای پایش شبکه و زیرساخت، نوشته‌شده با Rust. نسخه آزمایشی فاز ۷ برای سرور غیرتولیدی است.
+
+```text
+سرور اصلی ← پایش محلی و آزمایش شبکه
+پنل مجاز ← خلاصه فقط‌خواندنی
+عامل ایران و خارج ← TLS دوطرفه ← مرکز
+```
+
+[نصب یک‌فرمانی و دستی، منو، گزارش‌ها، به‌روزرسانی، بازگشت و حذف](docs/INSTALL.fa.md) · [ثبت امن عامل](docs/AGENT.fa.md) · [مثال ایران و خارج](docs/DISTRIBUTED_MONITORING.fa.md)
+
+حالت محلی به عامل یا ثبت همه گره‌ها نیاز ندارد. doctor پیش‌نیازها، snapshot منابع و capacity فشار منابع را بررسی می‌کند. بدون ظرفیت واقعی شبکه یا سقف اتصال، درصد تخمینی تولید نمی‌شود. در حالت فقط API وضعیت میزبان راه دور استنتاج نمی‌شود. برای ورود به منوی فارسی دستور inm-monitor را بدون آرگومان اجرا و گزینه ۱۴ را انتخاب کنید.
+
+برای شبکه خط targets = [] را از config.toml بردارید. فقط نشانی و نام مجاز واقعی خود را جایگزین مثال زیر کنید. سپس `inm-monitor config validate --config config.toml` و `inm-monitor run --config config.toml` را اجرا کنید.
+
+```toml
+[[targets]]
+name = "web"
+group = "international"
+protocol = "https"
+ip = "192.0.2.1"
+host = "example.invalid"
+port = 443
+interval_secs = 30
+deadline_secs = 5
+```
+
+[فهرست کامل ۱۳ پنل](docs/PANEL_COMPATIBILITY.md) حفظ شده است. فقط Marzban 0.8.4 و API عمومی با داده آزمایشی بررسی شده‌اند. هیچ اتصال زنده تأیید نشده است. در panel.toml مشخصات زیر را با نشانی مجاز واقعی جایگزین کنید و توکن را فقط از ورودی خصوصی بدهید.
+
+```toml
+adapter = "marzban-0.8.4"
+host = "panel.example.invalid"
+ip = "192.0.2.1"
+port = 443
+allow_private = false
+```
+
+`inm-monitor panel panel.toml < "$CREDENTIALS_DIRECTORY/panel-token"`
+
+آزمایش محلی روی Debian 13 AMD64 انجام شده است. سایر سکوها در انتظار تأیید هستند. داشبورد، اعلان‌ها و نصب‌کننده تولیدی هنوز آماده نیستند. [مجوز AGPL-3.0](LICENSE) · [@aqabolbol](https://t.me/aqabolbol)

@@ -18,18 +18,26 @@ start(){
     esac
     systemd-run --user --collect --unit="$unit" --working-directory="$root" -p NoNewPrivileges=yes -p UMask=0077 "${cmd[@]}"
 }
+stop_unit(){
+    [[ $(systemctl --user show -p WorkingDirectory --value "$unit") == "$root" ]] || return 1
+    systemctl --user stop "$unit"
+}
 action(){
     case $1 in
         01|1) start;;
-        02|2) systemctl --user stop "$unit";;
-        03|3) systemctl --user stop "$unit" && start;;
+        02|2) stop_unit;;
+        03|3) stop_unit && start;;
         04|4) systemctl --user --no-pager status "$unit";;
         05|5) say 'Configured checks. Ctrl+C to stop' 'آزمایش‌های تنظیم‌شده؛ توقف با Ctrl+C'; printf '\n'; "$engine" run --config config.toml;;
         06|6) "$engine" snapshot;;
         07|7) say 'Evidence file' 'مسیر پرونده شواهد'; read -r file; "$engine" diagnose "$file";;
         08|8) say 'Edit panel.toml using the panel guide. Never enter a token here.' 'طبق راهنمای پنل فایل panel.toml را ویرایش کنید. توکن وارد نکنید.'; printf '\n'; vi panel.toml;;
         09|9) "$engine" capacity;;
-        10) "$engine" nodes;;
+        10) case $(cat mode) in
+            agent) current/inm-agent status;;
+            central) "$engine" nodes;;
+            *) say 'Unavailable in standalone mode' 'در حالت محلی در دسترس نیست'; printf '\n';;
+            esac;;
         11) journalctl --user --no-pager -u "$unit" -n 40;;
         12) case $(cat mode) in
             standalone) vi config.toml && "$engine" config validate --config config.toml;;
@@ -55,6 +63,9 @@ while :; do
     say 'Role' 'نقش'; cat mode
     if systemctl --user is-active --quiet "$unit" 2>/dev/null; then say 'Unit active' 'سرویس فعال'; else say 'Unit inactive or unavailable' 'سرویس غیرفعال یا ناموجود'; fi
     printf '\n'
+    if ! systemctl --user show -p Version >/dev/null 2>&1; then
+        say '01–04 unavailable without user systemd' 'گزینه‌های ۰۱ تا ۰۴ بدون systemd کاربر در دسترس نیستند'; printf '\n'
+    fi
     for i in {1..15} 0; do printf '%02d  %s\n' "$i" "${labels[(i+15)%16]}"; done
     read -rp '> ' answer || exit 0
     if ! action "$answer"; then say 'Failed or unavailable' 'ناموفق یا ناموجود'; printf '\n'; fi

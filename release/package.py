@@ -8,7 +8,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib
 
 def run(*cmd):
     return subprocess.check_output(cmd,text=True).strip()

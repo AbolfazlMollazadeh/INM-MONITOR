@@ -28,9 +28,13 @@ jobs:
           persist-credentials: false
       - run: |
           rustup toolchain install 1.85.0 --profile minimal
-          export RUSTUP_TOOLCHAIN=1.85.0
-          python3 release/package.py "$RUNNER_TEMP/output"
-          bash tests/bundle.sh "$RUNNER_TEMP"/output/*.tar.gz
+          toolchain=$(dirname "$(dirname "$(rustup which --toolchain 1.85.0 rustc)")")
+          mkdir "$RUNNER_TEMP/output"
+          docker run --rm -v "$toolchain:/rust:ro" -v "$PWD:/src:ro" \
+            -v "$RUNNER_TEMP/output:/output" ubuntu:22.04 bash /src/release/jammy.sh
+          cd "$RUNNER_TEMP/output"
+          sha256sum -c *.sha256
+          cat *.sha256 >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
         with:
           subject-path: ${{ runner.temp }}/output/*.tar.gz

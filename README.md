@@ -1,6 +1,8 @@
 # INM-MONITOR · [فارسی](README.fa.md)
 
 **Monitor. Detect. Understand.**
+[Optional external checks and report imports](docs/EXTERNAL.md) · Experimental CLI, no web dashboard yet.
+
 
 An independent open-source project in the INMAPP ecosystem for network and infrastructure intelligence. The planned Rust platform combines local Linux measurements with optional VPN panel summaries and distributed observations to help operators investigate outages and capacity pressure.
 

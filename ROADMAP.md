@@ -1,6 +1,6 @@
 # Delivery sequence
 
-Phase 0 is merged. Phase 1 is in local remediation following independent audit. Independent regression review, publication and acceptance remain pending. Each phase requires explicit approval before starting and evidence for its exit criteria before closing.
+Phase 0 is merged. The experimental branch includes standalone monitoring, distributed agents and optional external checks. Production acceptance is pending.
 
 | Phase | Scope | Exit evidence |
 |---|---|---|

@@ -570,3 +570,84 @@ pub async fn upload(
     }
     Ok(())
 }
+
+/// Only fixed local tools. No user-specified program, arguments or proxy environment.
+pub enum LocalTool<'a> {
+    AgentPing,
+    Link(&'a str),
+    Traffic(&'a str),
+}
+
+pub async fn local_sample(tool: LocalTool<'_>) -> Result<String> {
+    use LocalTool::*;
+    let mut cmd = match tool {
+        AgentPing => {
+            let g = authorize("tcp", "127.0.0.1", 10050, "", true).map_err(|_| Error::Local)?;
+            let mut c = tokio::process::Command::new("/usr/bin/zabbix_get");
+            c.args([
+                "-s",
+                &g.address().ip().to_string(),
+                "-p",
+                "10050",
+                "-k",
+                "agent.ping",
+                "-t",
+                "2",
+            ]);
+            c
+        }
+        Link(dev) | Traffic(dev) => {
+            if dev.is_empty()
+                || dev.len() > 15
+                || dev.starts_with('-')
+                || !dev
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+            {
+                return Err(Error::Local);
+            }
+            if matches!(tool, Link(_)) {
+                let mut c = tokio::process::Command::new("/usr/sbin/ethtool");
+                c.arg(dev);
+                c
+            } else {
+                let mut c = tokio::process::Command::new("/usr/bin/vnstat");
+                c.args(["--json", "t", "-i", dev]);
+                c
+            }
+        }
+    };
+    let mut child = cmd
+        .env_clear()
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|_| Error::Unsupported)?;
+    let mut bytes = Vec::new();
+    let result = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        child
+            .stdout
+            .take()
+            .ok_or(Error::Local)?
+            .take(65537)
+            .read_to_end(&mut bytes)
+            .await
+            .map_err(|_| Error::Local)?;
+        if bytes.len() > 65536 {
+            return Err(Error::Limit);
+        }
+        if !child.wait().await.map_err(|_| Error::Local)?.success() {
+            return Err(Error::Local);
+        }
+        String::from_utf8(bytes).map_err(|_| Error::Protocol)
+    })
+    .await
+    .unwrap_or(Err(Error::Timeout));
+    if result.is_err() {
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(250), child.kill()).await;
+    }
+    result
+}

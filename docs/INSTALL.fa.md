@@ -9,7 +9,7 @@
 ```bash
 export ROLE=standalone
 read -rp 'Trusted revision: ' REV
-( set -eu; [[ $REV =~ ^[0-9a-f]{40}$ ]]; d=$(mktemp -d); git clone --no-checkout --single-branch -b phase-7/experimental-distributed https://github.com/AbolfazlMollazadeh/INM-MONITOR.git "$d"; git -C "$d" checkout --detach "$REV"; bash "$d/install.sh" --revision "$REV" --mode "$ROLE" --lang fa )
+( set -eu; [[ $REV =~ ^[0-9a-f]{40}$ ]]; d=$(mktemp -d); git clone --no-checkout --single-branch -b integration/phases-8-16 https://github.com/AbolfazlMollazadeh/INM-MONITOR.git "$d"; git -C "$d" checkout --detach "$REV"; bash "$d/install.sh" --revision "$REV" --mode "$ROLE" --lang fa )
 ```
 
 برای نصب تعاملی در نسخه تأییدشده دستور `bash install.sh --revision "$REV"` را اجرا کنید. برای ساخت دستی از `cargo +1.85.0 build --release --workspace --locked` استفاده کنید. فایل‌ها در target/release قرار می‌گیرند. نصب دوباره تنظیمات را حفظ می‌کند.

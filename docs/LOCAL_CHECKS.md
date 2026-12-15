@@ -33,3 +33,17 @@ Run `inm-monitor snapshot` for one read-only diagnostic. Run on the main host fo
 CPU and interface deltas use a roughly 250 ms sample. Busy excludes idle, steal and iowait. Basis points (bp) divide by 100 for percent. A decreasing counter, zero denominator or unavailable input invalidates the dependent value. Compare counters only within one boot, namespace and device lifetime. A device replaced under the same name within the sample can invalidate rates. Do not aggregate virtual links, block devices or partitions. Disk sectors are kernel 512-byte units. Root utilization uses free blocks and reports nonprivileged available space separately. RAM usage uses MemAvailable. Swap without capacity has no usage percentage.
 
 Read at most 256 KiB per proc file and expose up to 128 devices per class. TCP state counts are namespace-scoped proc table snapshots, separate from the planned complete socket diagnostic dump. UDP socket gauges and datagram counters remain independent. Missing or oversized sources invalidate the corresponding summaries. Counts include no VPN identity inference. The snapshot reports age over five seconds as stale. FD usage includes the enumeration descriptor. The optional fixed systemctl query reports multi-user.target activity on systems with a local manager socket. Socket presence alone does not establish Docker or systemd health. No container API access or process arguments.
+
+## Diagnose a bounded outbound evidence window
+
+Run `inm-monitor diagnose FILE` with a trusted UTF-8 TOML file (16 KiB, up to 48 pairs). The CLI works on operator-curated observations. It has no automatic storage or correlation feed. Each [[evidence]] table must describe one comparable series with these fields.
+
+| Field | Contract |
+|---|---|
+| target, observer, operator, path | Stable labels, 1–48 ASCII letters, digits, dot, underscore or hyphen. Use unknown for unconfirmed independence. A target identifies one exact service and family in the cohort. Use the literal IPv4 address only when the cohort contains a single service on that IP for address hypotheses. |
+| group, protocol | domestic or international. dns, tcp, http, https, icmp, trace or throughput |
+| at, interval | UTC Unix seconds for current round and spacing in whole seconds (1–300). Previous must be exactly one interval earlier. Missing rounds must be explicit. |
+| previous, current | ok, missing, failed, tls (HTTPS handshake failure), route_change (trace evidence) or slow (throughput evidence). Use missing for unsupported, invalid or ambiguous data. Never infer slow from connection latency. |
+| controlled, baseline | Boolean attestations. Set controlled only after verifying measurement health, direction, comparable paths and the applicable controls in the [decision table](NETWORK_DIAGNOSTICS.md). Set baseline only with documented prior reachability and comparable historical coverage meeting that table. |
+
+Use one comparable scope per invocation. Collapse common providers and observers before assigning labels. The command cannot verify these operator assertions. Keep original records for every input, including independent throughput or route evidence. No active bandwidth testing. Expire either round after two intervals capped at 300 seconds. A single recovery observation does not close an incident. Output includes the comparison set, conflicts and alternatives. Degradation applies to the measured cohort only. No high confidence, inbound diagnosis, automated changes or definitive blocking claim. Numeric IPv6 address-specific inference is deferred.

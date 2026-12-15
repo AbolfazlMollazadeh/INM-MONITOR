@@ -47,3 +47,38 @@ Run `inm-monitor diagnose FILE` with a trusted UTF-8 TOML file (16 KiB, up to 48
 | controlled, baseline | Boolean attestations. Set controlled only after verifying measurement health, direction, comparable paths and the applicable controls in the [decision table](NETWORK_DIAGNOSTICS.md). Set baseline only with documented prior reachability and comparable historical coverage meeting that table. |
 
 Use one comparable scope per invocation. Collapse common providers and observers before assigning labels. The command cannot verify these operator assertions. Keep original records for every input, including independent throughput or route evidence. No active bandwidth testing. Expire either round after two intervals capped at 300 seconds. A single recovery observation does not close an incident. Output includes the comparison set, conflicts and alternatives. Degradation applies to the measured cohort only. No high confidence, inbound diagnosis, automated changes or definitive blocking claim. Numeric IPv6 address-specific inference is deferred.
+
+## Capacity
+
+Use `inm-monitor capacity` or `inm-monitor capacity configs/capacity.toml`. Two consecutive snapshots must complete within five seconds. Only values meeting a configured integer percentage threshold (1–100 inclusive) in both samples produce a bottleneck candidate. One breach is transient. Unknown dimensions remain insufficient. These short intervals cannot prove long-term saturation or establish an upgrade size. Confirm findings across representative load periods before acting.
+
+Set interface and link_bps together only for a named interface with a known symmetric full-duplex budget. Compare the larger RX or TX rate with that budget. Set established_limit only for a known local established TCP endpoint budget covering both IP families. Ratios above 100% indicate a budget exceedance or a misconfigured denominator. No TCP count is interpreted as users. The optional panel argument requires same_host_panel=true and operator confirmation that the summary is current and covers this host alone. A failed requested panel read exits with an error. Rerun without the panel for local diagnosis. Active share and user counts supply context only. No account count triggers an upgrade.
+
+## Temporary VPS trial
+
+For non-production Ubuntu 22.04/24.04 or Debian 12/13, use an unprivileged account with Git, Rust 1.85.0 via rustup, a C toolchain, pkg-config, libssl-dev and CA roots already installed. Platform coverage is unverified. No firewall, service or VPN changes are needed.
+
+```bash
+umask 077
+trial=$(mktemp -d)
+git clone --branch phase-6/capacity-intelligence --single-branch https://github.com/AbolfazlMollazadeh/INM-MONITOR.git "$trial/source"
+cd "$trial/source"
+cargo +1.85.0 build --release --locked
+bin="$trial/source/target/release/inm-monitor"
+"$bin" config print-default > "$trial/local.toml"
+"$bin" config validate --config "$trial/local.toml"
+"$bin" doctor
+"$bin" snapshot
+"$bin" capacity configs/capacity.toml
+"$bin" run --config "$trial/local.toml" --set health_secs=5
+```
+
+Stop the foreground process with Ctrl+C. To test outbound monitoring, replace targets = [] in the temporary TOML with a grant from the example above using an actual authorized endpoint. Validate again and run in the foreground. With real evidence and a reviewed [panel configuration](PANEL_COMPATIBILITY.md), optional commands are
+
+```bash
+"$bin" diagnose "$trial/evidence.toml"
+"$bin" panel "$trial/panel.toml" < "$CREDENTIALS_DIRECTORY/panel-token"
+"$bin" capacity "$trial/same-host.toml" "$trial/panel.toml" < "$CREDENTIALS_DIRECTORY/panel-token"
+```
+
+Use a pre-existing, access-restricted credential source outside the trial. For cleanup stop the process, run `cargo clean` inside the trial checkout, leave the directory and remove only the temporary directory printed by `printf '%s\n' "$trial"` after inspecting its contents.

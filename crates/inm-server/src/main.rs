@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod capacity;
 mod config;
 mod diagnosis;
 mod host;
@@ -33,7 +34,7 @@ use tokio::{runtime::Builder, time::Instant};
 type Result<T> = std::result::Result<T, &'static str>;
 
 const HELP: &str = "inm-monitor — Monitor. Detect. Understand.
-Usage: inm-monitor --help | panel FILE | diagnose FILE | snapshot | --version | config print-default
+Usage: inm-monitor --help | panel FILE | diagnose FILE | snapshot | capacity [LIMITS [PANEL]] | --version | config print-default
        inm-monitor run | doctor | config validate [--config FILE] [--set key=value]...
 Standalone runtime and explicitly authorized outbound checks.";
 
@@ -129,6 +130,46 @@ async fn wait_for_stop(stop: Arc<AtomicBool>) -> Result<()> {
     Ok(())
 }
 
+fn assess(args: &[&str]) -> std::result::Result<(), (u8, &'static str)> {
+    let limits = match args.first() {
+        Some(path) => capacity::Limits::parse(
+            &config::read_text(std::path::Path::new(path)).map_err(|e| (2, e))?,
+        )
+        .map_err(|e| (2, e))?,
+        None => capacity::Limits::default(),
+    };
+    if args.len() > 2 || (args.len() == 2 && !limits.same_host_panel) {
+        return Err((
+            2,
+            "expected capacity [LIMITS [PANEL]] and explicit same_host_panel for panel context",
+        ));
+    }
+    let users = if let Some(path) = args.get(1) {
+        let a = panel::fetch(path).map_err(|e| (1, e))?;
+        Some(capacity::Users {
+            total: a.total,
+            active: a.active,
+            online: a.online,
+            connections: a.connections,
+            core_up: a.core_up,
+        })
+    } else {
+        None
+    };
+    let start = std::time::Instant::now();
+    let first = infrastructure::collect(start);
+    let last = infrastructure::collect(start);
+    capacity::report(
+        &limits,
+        &first.values,
+        &last.values,
+        start.elapsed() <= Duration::from_secs(5),
+        users,
+        &mut io::stdout(),
+    )
+    .map_err(|_| (1, "output unavailable"))
+}
+
 fn cli(sink: &logging::Sink) -> std::result::Result<(), (u8, &'static str)> {
     let started = SystemTime::now();
     let start = Instant::now();
@@ -141,6 +182,7 @@ fn cli(sink: &logging::Sink) -> std::result::Result<(), (u8, &'static str)> {
         .collect::<std::result::Result<_, _>>()?;
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let (command, options) = match args.as_slice() {
+        ["capacity", args @ ..] => return assess(args),
         ["panel", path] => {
             let aggregate = panel::fetch(path).map_err(|e| (1, e))?;
             let json = serde_json::to_string(&aggregate).map_err(|_| (1, "invalid summary"))?;

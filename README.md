@@ -8,11 +8,13 @@ An independent open-source project in the INMAPP ecosystem for network and infra
 
 **Verified locally** on x86_64 Linux with stable Rust and Rust 1.85.0. See the [core engine guide](docs/CORE_ENGINE.md) for test evidence, the idle smoke measurement and limitations. Hosted CI evidence for Phase 0 does not cover this branch.
 
-**Planned** infrastructure monitoring, read-only VPN integrations, agents, diagnosis, alerts, dashboard, installer and public pages remain unavailable.
+**Experimental commands** include explicit outbound monitoring, Linux snapshots, evidence-file diagnosis, two [fixture-tested aggregate readers](docs/PANEL_COMPATIBILITY.md) and local capacity checks. See the [temporary VPS trial](docs/LOCAL_CHECKS.md#temporary-vps-trial). No live panel compatibility is claimed.
+
+**Planned** agents, alerts, dashboard, installer and public pages remain unavailable.
 
 ## Build and test
 
-Use stable Rust with the 2024 edition, rustfmt, Clippy and a system linker. From the repository root run
+Install the OpenSSL development headers, pkg-config and CA certificates before building. Use stable Rust with the 2024 edition, rustfmt, Clippy and a system linker. From the repository root run
 
 ```sh
 cargo fmt --all -- --check

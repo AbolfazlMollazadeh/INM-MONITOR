@@ -16,7 +16,7 @@ for exe in inm-monitor inm-agent; do
 done
 for dir in versions/*; do
     [[ $dir =~ ^versions/[0-9a-f]{40}$ && ! -L $dir && -f $dir/SHA256SUMS ]] || continue
-    for name in engine inm-monitor inm-agent install.sh uninstall.sh default.toml dashboard.py app.js style.css index.html alerts.toml SHA256SUMS; do
+    for name in engine inm-monitor inm-agent inm-dashboard.service install.sh uninstall.sh default.toml dashboard.py app.js style.css index.html alerts.toml SHA256SUMS; do
         rm -f -- "$dir/$name"
     done
     rmdir "$dir" || printf 'Preserved extra files in %s\n' "$dir"

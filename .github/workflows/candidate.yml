@@ -1,0 +1,42 @@
+name: Experimental packages
+on:
+  push:
+    branches: [integration/phases-8-16]
+    paths: ["release/**", ".github/workflows/candidate.yml", "web/**", "crates/**", "Cargo.*", "install.sh", "menu.sh", "uninstall.sh", "configs/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: amd64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install 1.85.0 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.85.0
+          python3 release/package.py "$RUNNER_TEMP/output"
+          bash tests/bundle.sh "$RUNNER_TEMP"/output/*.tar.gz
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
+        with:
+          subject-path: ${{ runner.temp }}/output/*.tar.gz
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: experimental-${{ matrix.arch }}
+          path: ${{ runner.temp }}/output/*
+          if-no-files-found: error
+          retention-days: 14

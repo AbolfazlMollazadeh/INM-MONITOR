@@ -1,6 +1,8 @@
 # INM-MONITOR · [فارسی](README.fa.md)
 
 **Monitor. Detect. Understand.**
+[Experimental packages and verification](docs/CANDIDATE.md) · [Upgrade and rollback](CHANGELOG.md)
+
 [Optional external checks and report imports](docs/EXTERNAL.md) · [Private dashboard](docs/DASHBOARD.md) · [Telegram](docs/TELEGRAM.md)
 
 ![Live local overview](docs/screenshots/overview.png)

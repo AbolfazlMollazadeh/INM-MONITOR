@@ -1,6 +1,8 @@
 # INM-MONITOR · [English](README.md)
 
 **Monitor. Detect. Understand.**
+[بسته آزمایشی و تأیید اصالت](docs/CANDIDATE.md) · [به‌روزرسانی و بازگشت](CHANGELOG.md)
+
 [بررسی منابع اختیاری و ورود گزارش‌ها](docs/EXTERNAL.fa.md) · [داشبورد خصوصی](docs/DASHBOARD.fa.md) · [تلگرام](docs/TELEGRAM.fa.md)
 
 ![داشبورد واقعی](docs/screenshots/overview-fa.png)

@@ -14,6 +14,7 @@ while (($#)); do
     case $1 in
         --mode) mode=${2:?}; shift;;
         --lang) lang=${2:?}; shift;;
+        --verified-bundle) action=bundle; rev=${2:?}; shift;;
         --revision) rev=${2:?}; shift;;
         --update) action=update; rev=${2:?}; shift;;
         --rollback) action=rollback;;
@@ -64,6 +65,21 @@ fi
 dir=versions/$rev
 if [[ ! -d $dir ]]; then
     [[ $action != rollback ]] || die 'Previous build unavailable'
+    if [[ $action == bundle ]]; then
+        [[ $(cat "$checkout/REVISION") == "$rev" && $(cat "$checkout/ARCH") == "$(uname -m)" ]] || die 'Wrong bundle'
+        (cd "$checkout" && sha256sum --quiet -c SHA256SUMS)
+        mkdir "$tmp/build"
+        (
+            cd "$checkout"
+            install -m700 inm-monitor "$tmp/build/engine"
+            install -m700 inm-agent install.sh uninstall.sh "$tmp/build/"
+            install -m700 menu.sh "$tmp/build/inm-monitor"
+            install -m600 web/{dashboard.py,index.html,app.js,style.css} configs/alerts.toml inm-dashboard.service "$tmp/build/"
+            install -m600 configs/inm-monitor.toml "$tmp/build/default.toml"
+            cd "$tmp/build"
+            sha256sum ./* > SHA256SUMS
+        )
+    else
     for tool in git cargo rustc cc pkg-config tar sha256sum; do
         command -v "$tool" >/dev/null || die "Missing $tool / نیاز به $tool"
     done
@@ -88,12 +104,14 @@ if [[ ! -d $dir ]]; then
         install -m700 install.sh uninstall.sh "$tmp/build/"
         install -m700 menu.sh "$tmp/build/inm-monitor"
         cp configs/inm-monitor.toml "$tmp/build/default.toml"
+        if [[ -f release/inm-dashboard.service ]]; then install -m600 release/inm-dashboard.service "$tmp/build/"; fi
         if [[ -f web/dashboard.py ]]; then
             install -m600 web/{dashboard.py,index.html,app.js,style.css} configs/alerts.toml "$tmp/build/"
         fi
         cd "$tmp/build"
         sha256sum ./* > SHA256SUMS
     )
+    fi
     mv -T "$tmp/build" "$dir"
 fi
 (cd "$dir" && sha256sum -c SHA256SUMS)

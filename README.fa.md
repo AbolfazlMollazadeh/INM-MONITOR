@@ -1,7 +1,7 @@
 # INM-MONITOR · [English](README.md)
 
 **Monitor. Detect. Understand.**
-[بررسی منابع اختیاری و ورود گزارش‌ها](docs/EXTERNAL.fa.md) · رابط خط فرمان آزمایشی، بدون داشبورد وب.
+[بررسی منابع اختیاری و ورود گزارش‌ها](docs/EXTERNAL.fa.md) · [داشبورد خصوصی](docs/DASHBOARD.fa.md) · [تلگرام](docs/TELEGRAM.fa.md)
 
 [رخدادها](docs/INCIDENTS.fa.md)
 

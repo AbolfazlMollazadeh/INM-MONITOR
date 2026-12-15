@@ -33,3 +33,19 @@ jobs:
       - run: cargo build --workspace --locked
       - run: python3 tests/external.py target/debug/inm-monitor
       - run: git diff --exit-code -- Cargo.lock
+  installer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - run: |
+          bash -n install.sh
+          bash -n uninstall.sh
+          bash -n menu.sh
+          node --check web/app.js
+          python3 -m py_compile web/dashboard.py
+          cargo fetch --locked
+          export RUSTUP_HOME="$(rustup show home)" CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+          bash tests/install.sh

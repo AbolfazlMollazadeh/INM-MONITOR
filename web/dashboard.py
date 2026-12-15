@@ -1,6 +1,7 @@
 """Loopback-only experimental presentation service for the Rust collector."""
 import collections
 import contextlib
+import fcntl
 import getpass
 import hashlib
 import hmac
@@ -236,7 +237,30 @@ def main():
     os.umask(0o077)
     if os.stat(".").st_mode & 0o077 or os.geteuid() == 0:
         sys.exit("Use a private directory and unprivileged user")
+    if sys.argv[1:] == ["backup"]:
+        with database() as db, contextlib.closing(sqlite3.connect("monitor.next")) as other:
+            db.backup(other)
+        os.replace("monitor.next", "monitor.backup")
+        return
+    lock = open("dashboard.lock", "a")
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    if sys.argv[1:] == ["restore"]:
+        if not sys.stdin.isatty() or input("Replace history and accounts? Type RESTORE: ") != "RESTORE":
+            sys.exit("Cancelled")
+        with contextlib.closing(sqlite3.connect("file:monitor.backup?mode=ro", uri=True)) as other:
+            if other.execute("pragma integrity_check").fetchone() != ("ok",) or other.execute("pragma user_version").fetchone() != (1,):
+                sys.exit("Invalid backup")
+            other.execute("SELECT role, salt, digest FROM users LIMIT 1")
+            with database() as db:
+                other.backup(db)
+        return
     init()
+    if sys.argv[1:] in (["init"], ["info"]):
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain("dashboard.crt", "dashboard.key")
+        print("https://127.0.0.1:" + str(int(Path("dashboard.port").read_text())))
+        print("inm-monitor dashboard admin | serve | start | stop")
+        return
     if sys.argv[1:] in (["admin"], ["viewer"]):
         return account(sys.argv[1])
     if sys.argv[1:] != ["serve"]:

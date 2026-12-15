@@ -1,7 +1,7 @@
 # INM-MONITOR · [فارسی](README.fa.md)
 
 **Monitor. Detect. Understand.**
-[Optional external checks and report imports](docs/EXTERNAL.md) · Experimental CLI, no web dashboard yet.
+[Optional external checks and report imports](docs/EXTERNAL.md) · [Private dashboard](docs/DASHBOARD.md) · [Telegram](docs/TELEGRAM.md)
 
 
 An independent open-source project in the INMAPP ecosystem for network and infrastructure intelligence. The planned Rust platform combines local Linux measurements with optional VPN panel summaries and distributed observations to help operators investigate outages and capacity pressure.
@@ -22,7 +22,7 @@ Run inm-monitor interactively for the bilingual menu. Select 14 to switch langua
 
 **Experimental commands** include explicit outbound monitoring, Linux snapshots, evidence-file diagnosis, two [fixture-tested aggregate readers](docs/PANEL_COMPATIBILITY.md) and local capacity checks. See the [temporary VPS trial](docs/LOCAL_CHECKS.md#temporary-vps-trial). No live panel compatibility is claimed.
 
-[Experimental alerts](docs/INCIDENTS.md) are available. The dashboard, production installer and public pages remain unavailable.
+[Experimental alerts](docs/INCIDENTS.md) are available. The production installer and public pages remain unavailable.
 
 ## Build and test
 

@@ -41,3 +41,17 @@ current/uninstall.sh
 ```
 
 Default uninstall preserves settings and credentials. Instead use `current/uninstall.sh --purge DELETE` only to also remove config.toml, mode and language. Node records, keys, spool and additional settings remain for controlled manual disposal. Revoke credentials first. No remote deletion. Missing user services, failed builds or invalid configs require local troubleshooting. Verify prerequisites, working directory permissions (0700), clock synchronization and the selected role. Do not disable TLS checks.
+
+## Private web trial
+
+Standalone and central installs also require Python 3.10+ with sqlite3 and ssl, plus the OpenSSL command. The source installer copies the frontend and service, validates a local certificate, initializes SQLite and preserves existing settings. Stop the foreground dashboard or its transient user unit before installing again. No persistent service is enabled.
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+inm-monitor dashboard admin
+inm-monitor dashboard serve
+```
+
+From your workstation run `ssh -N -L 127.0.0.1:8443:127.0.0.1:8443 USER@VPS` and open https://127.0.0.1:8443 after verifying the certificate fingerprint against installer output. Change dashboard.port and use the same local and remote port if occupied. Use Ctrl+C for a foreground stop. Alternatively use `inm-monitor dashboard start` and `inm-monitor dashboard stop` with a systemd user session. Create a read-only login with `inm-monitor dashboard viewer` while stopped. No built-in password.
+
+Use `inm-monitor dashboard backup` for a local SQLite copy. Stop first for `inm-monitor dashboard restore` and confirm replacement of accounts and history. Back up configuration, incident and queue files separately. Never restore stale agent sequence state. Menu options 16–22 cover web instructions, external checks, alert rules, Telegram queue, database backup, restore and rollback. See [dashboard limitations](DASHBOARD.md).

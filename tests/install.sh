@@ -14,6 +14,9 @@ for role in standalone central agent; do
     grep -q preserved "$dir/config.toml"
     "$cli" doctor
     if [[ $role == standalone ]]; then
+        "$cli" dashboard info
+        "$cli" dashboard backup
+        test -s "$dir/monitor.backup"
         printf '06\n09\n14\n00\n' | timeout 10 script -qec "$cli" /dev/null >"$HOME/session"
         grep -q local_snapshot "$HOME/session"
         grep -q capacity= "$HOME/session"

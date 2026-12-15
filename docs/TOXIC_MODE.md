@@ -16,7 +16,7 @@ Professional remains the default. Require explicit opt-in per private destinatio
 
 ## Eligibility before selection
 
-Use only validated event facts and allowed destination fields. Keep technical classification visible independently of wording. Filter first, then rotate among eligible variants of the event category. Persist the last variant by category and destination atomically with the selected outbox record. Retries reuse that selection subject to current authorization. If no distinct eligible variant exists, use a factual professional fallback without inventing a Toxic template.
+Use only validated event facts and allowed destination fields. Keep technical classification visible independently of wording. Filter first, then rotate among eligible variants of the event category. Persist the last variant by category and destination atomically with the selected outbox record. Retries reuse that selection subject to current authorization. If no distinct eligible variant exists, use an eligible generic Toxic variant for the same event category, otherwise suppress.
 
 | Specific category | Required evidence | Fallback |
 |---|---|---|
@@ -27,4 +27,4 @@ Use only validated event facts and allowed destination fields. Keep technical cl
 | Weekly stability | Seven consecutive fully covered healthy days and enabled weekly milestone | General milestone only for another independently earned milestone |
 | Excellent performance | Fully covered qualifying performance window | General praise only for an earned achievement |
 
-Use the existing general recovery and other stability rows where eligible. The catalog has no generic Toxic failure row. Use a same-category professional message when no eligible general Toxic variant exists. Never recycle unrelated praise or assert unsupported facts. The existing failure, recovery and praise prefixes remain mandatory for Toxic variants.
+Use the existing general recovery and other stability rows where eligible. The experimental renderer adds two generic Persian failure variants outside this catalog. Never switch modes implicitly. Never recycle unrelated praise or assert unsupported facts. The existing failure, recovery and praise prefixes remain mandatory for Toxic variants.

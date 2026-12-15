@@ -33,7 +33,7 @@ use tokio::{runtime::Builder, time::Instant};
 type Result<T> = std::result::Result<T, &'static str>;
 
 const HELP: &str = "inm-monitor — Monitor. Detect. Understand.
-Usage: inm-monitor --help | alerts [check|send|ack ID|silence ID UNTIL] | external FILE | panel FILE | diagnose FILE | snapshot | capacity [LIMITS [PANEL]] | --version | config print-default
+Usage: inm-monitor --help | telegram check|test|send|poll|status | alerts [check|send|ack ID|silence ID UNTIL] | external FILE | panel FILE | diagnose FILE | snapshot | capacity [LIMITS [PANEL]] | --version | config print-default
        inm-monitor run | doctor | config validate [--config FILE] [--set key=value]...
 Distributed commands: central-init | invite NODE LOCATION | enroll NODE PUBLIC_KEY | revoke NODE | receiver | nodes [NODE] | compare FILE";
 
@@ -183,6 +183,7 @@ fn cli(sink: &logging::Sink) -> std::result::Result<(), (u8, &'static str)> {
     let (command, options) = match args.as_slice() {
         ["external",path]=>return external::collect(path,&mut io::stdout()).map_err(|_|(1,"external check failed: verify config, private working directory and source health")),
         ["alerts",args @ ..]=>return alerts::command(args).map_err(|_|(1,"check private working directory, alert rules and delivery status")),
+        ["telegram",op]=>return alerts::telegram::command(op).map_err(|_|(1,"Telegram operation unavailable, check configuration and delivery status")),
         ["capacity", args @ ..] => return assess(args),
         ["receiver"|"central-init"|"invite"|"enroll"|"revoke"|"nodes"|"compare",..]=>return central::manage(&args).map_err(|_|(1,"central operation failed: check private directory, enrollment, TLS and configuration")),
         ["panel", path] => {

@@ -1,3 +1,5 @@
+#[path = "telegram.rs"]
+pub mod telegram;
 use crate::{capacity, central, external};
 use inm_server::{
     config, infrastructure, network,
@@ -60,6 +62,10 @@ struct Track {
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct Event {
+    #[serde(default)]
+    high: bool,
+    #[serde(default)]
+    notify: bool,
     seq: u64,
     id: String,
     at: u64,
@@ -79,6 +85,8 @@ struct Delivery {
 }
 #[derive(Default, Serialize, Deserialize)]
 pub struct State {
+    #[serde(default)]
+    maintenance: bool,
     pub at: u64,
     pub values: Values,
     tracks: BTreeMap<String, Track>,
@@ -179,6 +187,7 @@ impl State {
             return Err("duplicate or reversed clock".into());
         }
         self.at = now;
+        self.maintenance = policy.maintenance_until > now;
         self.values = values;
         self.tracks
             .retain(|id, _| policy.rule.iter().any(|r| &r.id == id));
@@ -201,6 +210,8 @@ impl State {
                 "Check sustained usage, configured limit and source health"
             };
             self.history.push_back(Event {
+                high: !rule.low && !rule.missing,
+                notify,
                 seq: self.seq,
                 id: rule.id.clone(),
                 at: now,

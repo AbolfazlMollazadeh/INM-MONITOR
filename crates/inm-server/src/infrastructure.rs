@@ -321,47 +321,45 @@ fn rate(a: u64, b: u64, dt: Duration) -> Option<u64> {
 }
 // Single fixed local query. No arbitrary unit names, arguments or environment.
 pub fn services(s: &mut Snapshot) {
-    use std::process::Stdio;
     let active = if s.values.get("systemd.socket_present") == Some(&Some(1)) {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .ok()
-            .and_then(|rt| {
-                rt.block_on(async {
-                    let mut child = tokio::process::Command::new("/usr/bin/systemctl")
-                        .env_clear()
-                        .args([
-                            "--no-pager",
-                            "--no-ask-password",
-                            "is-active",
-                            "--quiet",
-                            "multi-user.target",
-                        ])
-                        .stdin(Stdio::null())
-                        .stdout(Stdio::null())
-                        .stderr(Stdio::null())
-                        .kill_on_drop(true)
-                        .spawn()
-                        .ok()?;
-                    match tokio::time::timeout(Duration::from_secs(2), child.wait()).await {
-                        Ok(Ok(status)) => match status.code() {
-                            Some(0) => Some(1),
-                            Some(3) => Some(0),
-                            _ => None,
-                        },
-                        _ => {
-                            let _ = tokio::time::timeout(Duration::from_millis(250), child.kill())
-                                .await;
-                            None
-                        }
-                    }
-                })
-            })
+            .and_then(|rt| rt.block_on(service_active()))
     } else {
         None
     };
     s.put("systemd.multi_user_active", active);
+}
+pub async fn service_active() -> Option<u64> {
+    use std::process::Stdio;
+    let mut child = tokio::process::Command::new("/usr/bin/systemctl")
+        .env_clear()
+        .args([
+            "--no-pager",
+            "--no-ask-password",
+            "is-active",
+            "--quiet",
+            "multi-user.target",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .ok()?;
+    match tokio::time::timeout(Duration::from_secs(2), child.wait()).await {
+        Ok(Ok(status)) => match status.code() {
+            Some(0) => Some(1),
+            Some(3) => Some(0),
+            _ => None,
+        },
+        _ => {
+            let _ = tokio::time::timeout(Duration::from_millis(250), child.kill()).await;
+            None
+        }
+    }
 }
 #[cfg(test)]
 mod tests {

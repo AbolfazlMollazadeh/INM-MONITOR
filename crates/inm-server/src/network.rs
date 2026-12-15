@@ -9,8 +9,8 @@ use toml::Value;
 #[derive(Clone, Debug)]
 pub struct Target {
     pub name: String,
-    group: String,
-    grant: Grant,
+    pub group: String,
+    pub grant: Grant,
     pub interval: Duration,
     pub deadline: Duration,
 }

@@ -28,6 +28,7 @@ type Result<T> = std::result::Result<T, Error>;
 #[derive(Default, Debug)]
 pub struct Reply {
     pub expiry: Option<String>,
+    pub expiry_unix: Option<u64>,
     pub hops: Option<usize>,
     pub echo: Option<Vec<u64>>,
 }
@@ -65,6 +66,11 @@ pub async fn exchange(g: &Grant, ssl: Option<&SslConnector>) -> Result<Reply> {
                     return Err(Error::Tls);
                 }
                 report.expiry = Some(cert.not_after().to_string());
+                let epoch = Asn1Time::from_unix(0).map_err(|_| Error::Tls)?;
+                let diff = epoch.diff(cert.not_after()).map_err(|_| Error::Tls)?;
+                report.expiry_unix = (i64::from(diff.days) * 86400 + i64::from(diff.secs))
+                    .try_into()
+                    .ok();
                 http(stream, g).await?;
             } else if g.protocol() == Http {
                 http(socket, g).await?
@@ -521,4 +527,46 @@ async fn panel_envelope() {
         );
         assert_eq!(read_json(response.as_bytes()).await.is_ok(), ok);
     }
+}
+
+pub fn agent_tls() -> crate::wire::R<SslConnector> {
+    use openssl::{
+        ssl::SslFiletype,
+        x509::{X509, store::X509StoreBuilder},
+    };
+    let mut store = X509StoreBuilder::new()?;
+    store.add_cert(X509::from_pem(&std::fs::read("ca.pem")?)?)?;
+    let mut b = SslConnector::builder(SslMethod::tls_client())?;
+    b.set_cert_store(store.build());
+    b.set_min_proto_version(Some(SslVersion::TLS1_2))?;
+    b.set_certificate_file("agent.pem", SslFiletype::PEM)?;
+    b.set_private_key_file("agent.key", SslFiletype::PEM)?;
+    b.check_private_key()?;
+    Ok(b.build())
+}
+pub async fn upload(
+    g: &Grant,
+    tls: &SslConnector,
+    batch: &crate::wire::Batch,
+) -> crate::wire::R<()> {
+    use crate::wire::{FRAME, SERVER};
+    if g.protocol() != Protocol::Https || g.host() != SERVER {
+        return Err("invalid destination".into());
+    }
+    let body = serde_json::to_vec(batch)?;
+    if body.len() > FRAME {
+        return Err("batch too large".into());
+    }
+    let socket = TcpStream::connect(g.address()).await?;
+    if socket.peer_addr()? != g.address() {
+        return Err("unexpected peer".into());
+    }
+    let mut stream = tokio_openssl::SslStream::new(tls.configure()?.into_ssl(SERVER)?, socket)?;
+    Pin::new(&mut stream).connect().await?;
+    stream.write_u32(body.len() as u32).await?;
+    stream.write_all(&body).await?;
+    if stream.read_u64().await? != batch.seq {
+        return Err("no acknowledgement".into());
+    }
+    Ok(())
 }

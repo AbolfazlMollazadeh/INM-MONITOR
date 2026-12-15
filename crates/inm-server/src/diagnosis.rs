@@ -99,6 +99,9 @@ impl<'a> Pair<'a> {
 }
 pub fn evaluate(text: &str, now: u64, out: &mut impl Write) -> Result<()> {
     let t = text.parse::<Table>().map_err(|_| "invalid evidence TOML")?;
+    evaluate_table(&t, now, out)
+}
+pub fn evaluate_table(t: &Table, now: u64, out: &mut impl Write) -> Result<()> {
     let rows = t
         .get("evidence")
         .and_then(Value::as_array)

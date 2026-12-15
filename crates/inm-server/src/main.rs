@@ -1,18 +1,15 @@
 #![forbid(unsafe_code)]
 mod capacity;
-mod config;
 mod diagnosis;
 mod host;
-mod infrastructure;
 mod logging;
-mod network;
 mod panel;
 mod scheduler;
-mod security;
 #[cfg(test)]
 #[path = "../tests/support/mod.rs"]
 mod support;
-mod transport;
+use inm_server::{config, infrastructure, network, transport};
+mod central;
 
 use config::Config;
 use host::Host;
@@ -36,7 +33,7 @@ type Result<T> = std::result::Result<T, &'static str>;
 const HELP: &str = "inm-monitor — Monitor. Detect. Understand.
 Usage: inm-monitor --help | panel FILE | diagnose FILE | snapshot | capacity [LIMITS [PANEL]] | --version | config print-default
        inm-monitor run | doctor | config validate [--config FILE] [--set key=value]...
-Standalone runtime and explicitly authorized outbound checks.";
+Distributed commands: central-init | invite NODE LOCATION | enroll NODE PUBLIC_KEY | revoke NODE | receiver | nodes [NODE] | compare FILE";
 
 fn uptime(id: u64, start: Instant) -> scheduler::JobFuture {
     Box::pin(async move {
@@ -183,6 +180,7 @@ fn cli(sink: &logging::Sink) -> std::result::Result<(), (u8, &'static str)> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let (command, options) = match args.as_slice() {
         ["capacity", args @ ..] => return assess(args),
+        ["receiver"|"central-init"|"invite"|"enroll"|"revoke"|"nodes"|"compare",..]=>return central::manage(&args).map_err(|_|(1,"central operation failed: check private directory, enrollment, TLS and configuration")),
         ["panel", path] => {
             let aggregate = panel::fetch(path).map_err(|e| (1, e))?;
             let json = serde_json::to_string(&aggregate).map_err(|_| (1, "invalid summary"))?;

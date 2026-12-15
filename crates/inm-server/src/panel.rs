@@ -203,6 +203,58 @@ impl Reader for Remnawave {
     }
 }
 
+struct ThreeX;
+struct SingBox;
+impl Reader for ThreeX {
+    fn normalize(&self, bytes: &[u8]) -> Result<Aggregate> {
+        let response: serde_json::Value =
+            serde_json::from_slice(bytes).map_err(|_| "invalid status")?;
+        let data = &response["obj"];
+        if response["success"] != true || data["panelVersion"] != "3.12.0" {
+            return Err("unexpected 3X-UI version");
+        }
+        let core = &data["xray"];
+        let running = match core["state"].as_str() {
+            Some("running") => true,
+            Some("stop" | "error") => false,
+            _ => return Err("unknown Xray state"),
+        };
+        let version = core["version"].as_str().and_then(|v| {
+            let mut parts = v.split('.');
+            let result = [
+                parts.next()?.parse().ok()?,
+                parts.next()?.parse().ok()?,
+                parts.next()?.parse().ok()?,
+            ];
+            parts.next().is_none().then_some(result)
+        });
+        Ok(Aggregate {
+            panel_version: Some([3, 12, 0]),
+            core_up: Some(running),
+            core_version: version,
+            ..Default::default()
+        })
+    }
+}
+impl Reader for SingBox {
+    fn normalize(&self, bytes: &[u8]) -> Result<Aggregate> {
+        let response: serde_json::Value =
+            serde_json::from_slice(bytes).map_err(|_| "invalid status")?;
+        if response["success"] != true {
+            return Err("status failed");
+        }
+        let data = &response["obj"]["sbd"];
+        let running = data["running"].as_bool().ok_or("missing core state")?;
+        let maintenance = data["maintenance"]
+            .as_bool()
+            .ok_or("missing maintenance flag")?;
+        Ok(Aggregate {
+            core_up: (!maintenance).then_some(running),
+            ..Default::default()
+        })
+    }
+}
+
 pub fn fetch(path: &str) -> Result<Aggregate> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -217,6 +269,8 @@ pub fn fetch(path: &str) -> Result<Aggregate> {
     let text = crate::config::read_text(path.as_ref())?;
     let cfg: Settings = toml::from_str(&text).map_err(|_| "invalid panel settings")?;
     let (reader, path): (&dyn Reader, &str) = match (cfg.adapter.as_str(), cfg.path.as_deref()) {
+        ("3x-ui-3.12.0", None) => (&ThreeX, "/panel/api/server/status"),
+        ("s-ui-1.6.11", None) => (&SingBox, "/apiv2/status"),
         ("pasarguard-5.6.0", None) => (&Pasarguard, "/api/system"),
         ("marzneshin-0.1.0", None) => (&Marzneshin, "/api/system/stats/users"),
         ("remnawave-3.4.11", None) => (&Remnawave, "/api/system/stats"),
@@ -224,7 +278,11 @@ pub fn fetch(path: &str) -> Result<Aggregate> {
         ("aggregate-v1", Some(path)) => (&Generic, path),
         _ => return Err("unsupported adapter or path"),
     };
-    let grant = transport::approve_panel(&cfg.ip, cfg.port, &cfg.host, cfg.allow_private, path)?;
+    let grant = if cfg.adapter == "s-ui-1.6.11" {
+        transport::approve_sui(&cfg.ip, cfg.port, &cfg.host, cfg.allow_private)?
+    } else {
+        transport::approve_panel(&cfg.ip, cfg.port, &cfg.host, cfg.allow_private, path)?
+    };
     if std::io::stdin().is_terminal() {
         return Err("supply bearer token via private stdin");
     }
@@ -278,6 +336,33 @@ mod tests {
         for reader in [&Remnawave as &dyn Reader, &Pasarguard, &Marzneshin] {
             assert!(reader.normalize(br#"{"users":[]}"#).is_err());
         }
+    }
+    #[test]
+    fn core_summaries_only() {
+        let x=ThreeX.normalize(br#"{"success":true,"obj":{"panelVersion":"3.12.0","xray":{"state":"running","version":"25.1.1"}}}"#).unwrap();
+        assert_eq!(
+            (x.core_up, x.core_version, x.online),
+            (Some(true), Some([25, 1, 1]), None)
+        );
+        assert!(
+            ThreeX
+                .normalize(br#"{"success":true,"obj":{"panelVersion":"3.12.1"}}"#)
+                .is_err()
+        );
+        let b = SingBox
+            .normalize(br#"{"success":true,"obj":{"sbd":{"running":false,"maintenance":true}}}"#)
+            .unwrap();
+        assert!(b.core_up.is_none());
+        assert_eq!(
+            SingBox
+                .normalize(
+                    br#"{"success":true,"obj":{"sbd":{"running":false,"maintenance":false}}}"#
+                )
+                .unwrap()
+                .core_up,
+            Some(false)
+        );
+        assert!(SingBox.normalize(br#"{"success":false}"#).is_err());
     }
     #[test]
     fn aggregate_only() {

@@ -104,6 +104,11 @@ impl PanelGrant {
         &self.path
     }
 }
+pub fn sui(ip: &str, port: u16, host: &str, private: bool) -> Result<PanelGrant> {
+    let mut grant = panel(ip, port, host, private, "/apiv2/status")?;
+    grant.path.push_str("?r=sbd");
+    Ok(grant)
+}
 pub fn panel(ip: &str, port: u16, host: &str, private: bool, path: &str) -> Result<PanelGrant> {
     if path.len() > 128
         || !path.starts_with('/')

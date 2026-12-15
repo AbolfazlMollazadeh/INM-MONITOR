@@ -108,10 +108,10 @@ function configure(section){
  }
  if(page===4){
  const s=section(t("Read-only connection","اتصال فقط‌خواندنی"));
- el(s,"p",c.linked?t("Verified at setup. Token held in memory until restart.","هنگام تنظیم تأیید شد. توکن فقط تا راه‌اندازی مجدد در حافظه است."):t("Supply a restricted bearer. Testing sends one HTTPS GET. Save only after success.","توکن فقط‌خواندنی بدهید. یک درخواست امن ارسال و فقط پس از موفقیت ذخیره می‌شود."));
+ el(s,"p",c.linked?t("Verified at setup. Token held in memory until restart.","هنگام تنظیم تأیید شد. توکن فقط تا راه‌اندازی مجدد در حافظه است."):t("Supply a restricted token. Testing sends one HTTPS GET. Save only after success.","توکن فقط‌خواندنی بدهید. یک درخواست امن ارسال و فقط پس از موفقیت ذخیره می‌شود."));
  if(c.panel){el(s,"pre",c.panel);button(s,t("Disconnect","قطع اتصال"),()=>request("panel",{remove:true}))}
  const d=el(s,"details");el(d,"summary",t("Test and save panel","آزمایش و ذخیره پنل"));
- editor(d,"panel",[["adapter","Reader","خواننده",["marzban-0.8.4","pasarguard-5.6.0","marzneshin-0.1.0","remnawave-3.4.11","aggregate-v1"]],["host","TLS hostname","نام میزبان"],["ip","Pinned IP","آی‌پی ثابت"],["port","Port","درگاه","number",443],["path","Generic aggregate path","مسیر منبع عمومی"],["allow_private","Authorize private destination","اجازه مقصد خصوصی","checkbox"],["token","Bearer (memory only)","توکن فقط در حافظه","password"]]);
+ editor(d,"panel",[["adapter","Reader","خواننده",["marzban-0.8.4","pasarguard-5.6.0","marzneshin-0.1.0","remnawave-3.4.11","3x-ui-3.12.0","s-ui-1.6.11","aggregate-v1"]],["host","TLS hostname","نام میزبان"],["ip","Pinned IP","آی‌پی ثابت"],["port","Port","درگاه","number",443],["path","Generic aggregate path","مسیر منبع عمومی"],["allow_private","Authorize private destination","اجازه مقصد خصوصی","checkbox"],["token","Token (memory only)","توکن فقط در حافظه","password"]]);
  }
  if(page===6&&data.mode==="central"){
  const s=section(t("Revoke node certificate","لغو گواهی گره"));

@@ -5,6 +5,27 @@
 
 [بررسی منابع اختیاری و ورود گزارش‌ها](docs/EXTERNAL.fa.md) · [داشبورد خصوصی](docs/DASHBOARD.fa.md) · [تلگرام](docs/TELEGRAM.fa.md)
 
+## نصب بسته آزمایشی RC1
+
+با کاربر عادی اختصاصی و ابزارهای Bash و curl و tar اجرا کنید. این بسته مربوط به RC1 با پنج خواننده آزمایشی است و تغییرات بعدی شاخه را ندارد. برای اطمینان بیشتر گواهی ساخت را بررسی کنید.
+
+```bash
+(
+  set -eu
+  umask 077
+  case "$(uname -m)" in
+    x86_64) arch=amd64; hash=631604138db002f45d9b65f11d78def25b1230b96c181a6a289216ef8be0d079 ;;
+    aarch64) arch=arm64; hash=d54d60b3052ff06c3b58d996b0e16f04223f7a95e255b8a5817c408e8a1ff668 ;;
+    *) exit 1 ;;
+  esac
+  cd "$(mktemp -d)"
+  curl -fsSL --proto '=https' --proto-redir '=https' -o inm.tgz "https://github.com/AbolfazlMollazadeh/INM-MONITOR/releases/download/v0.1.0-rc.1/inm-monitor-0.1.0-experimental-f8986a140c00-$arch.tar.gz"
+  printf '%s  inm.tgz\n' "$hash" | sha256sum -c -
+  tar xzf inm.tgz
+  bash bundle/setup.sh f8986a140c008c4be5b7457f414c0a224d9f279e standalone fa
+)
+```
+
 ![داشبورد واقعی](docs/screenshots/overview-fa.png)
 
 [نصب داشبورد](docs/INSTALL.fa.md) · [سازگاری](docs/PANEL_COMPATIBILITY.md) · [تلگرام](docs/TELEGRAM.fa.md) · [حامیان](docs/SPONSORS.md) · [وضعیت عمومی](docs/PUBLIC.md)

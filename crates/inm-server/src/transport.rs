@@ -415,12 +415,25 @@ mod certificate_tests {
     }
 }
 
-pub use crate::security::{PanelGrant, panel as approve_panel};
+pub use crate::security::{PanelGrant, panel as approve_panel, sui as approve_sui};
 pub async fn read_panel(
     grant: &PanelGrant,
     token: &str,
     connector: &SslConnector,
 ) -> Result<Vec<u8>> {
+    if token.is_empty()
+        || token.len() > 4096
+        || !token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._~+/=".contains(&b))
+    {
+        return Err(Error::Local);
+    }
+    let authentication = if grant.path() == "/apiv2/status?r=sbd" {
+        "Token:"
+    } else {
+        "Authorization: Bearer"
+    };
     let g = &grant.endpoint;
     let socket = TcpStream::connect(g.address())
         .await
@@ -438,7 +451,7 @@ pub async fn read_panel(
         .await
         .map_err(|_| Error::Tls)?;
     let request = format!(
-        "GET {} HTTP/1.1\r\nHost: {}:{}\r\nAccept: application/json\r\nAuthorization: Bearer {}\r\nConnection: close\r\n\r\n",
+        "GET {} HTTP/1.1\r\nHost: {}:{}\r\nAccept: application/json\r\n{authentication} {}\r\nConnection: close\r\n\r\n",
         grant.path(),
         g.host(),
         g.address().port(),

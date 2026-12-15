@@ -5,8 +5,8 @@ Planned means a requested target. Under investigation means identity or contract
 | Requested name | State | First review question |
 |---|---|---|
 | X-UI | Under investigation | Which upstream and release line defines the baseline? |
-| 3X-UI | Under investigation | Compare identity with the Sanaei label |
-| MHSanaei / Sanaei variants | Under investigation | Resolve aliases and fork divergence before assigning a reader |
+| 3X-UI | Fixture-tested | MHSanaei 3.12.0, monitor scope |
+| MHSanaei / Sanaei variants | Under investigation | Canonical MHSanaei is the 3X-UI row, other forks pending |
 | Rebecca | Planned | Confirm canonical project and API documentation |
 | Pasarguard | Fixture-tested | 5.6.0 system summary |
 | Marzneshin | Fixture-tested | 0.1.0 users summary |
@@ -49,3 +49,10 @@ The following three readers use the same private bearer transport. Upstream sour
 - remnawave-3.4.11 uses GET /api/system/stats with stats read. [Command schema](https://github.com/remnawave/backend/blob/HEAD/libs/contract/commands/system/get-stats.command.ts), [route map](https://github.com/remnawave/backend/blob/HEAD/libs/contract/api/routes.ts) and [controller](https://github.com/remnawave/backend/blob/HEAD/src/modules/system/system.controller.ts). onlineNow counts users. totalOnline under nodes counts nodes. AGPL-3.0-only.
 
 Dashboard setup accepts one authorized endpoint at a time. Test and save in VPN panels. The secret stays in process memory until restart or removal. Enable panel=true before the first rule in the incident editor to collect regularly. Never put secrets in panel.toml. After restart reconnect manually. Keep credential issuance, CA signing and endpoint approval under operator control.
+
+## Readers added after RC1
+
+- 3x-ui-3.12.0 reads GET /panel/api/server/status on the approved TLS origin. Use a monitor-scoped bearer. [Monitor scope](https://github.com/MHSanaei/3x-ui/blob/HEAD/internal/web/controller/api.go), [request](https://github.com/MHSanaei/3x-ui/blob/HEAD/frontend/src/api/queries/useStatusQuery.ts), [status and version](https://github.com/MHSanaei/3x-ui/blob/HEAD/internal/web/service/server.go). Require panelVersion 3.12.0. Only Xray process state and strictly numeric three-part versions are retained. The canonical Sanaei upstream is the same project. GPL upstream.
+- s-ui-1.6.11 reads GET /apiv2/status?r=sbd at a root base path using the Token header. Require an independently restricted GET-only gateway. [Route group](https://github.com/alireza0/s-ui/blob/HEAD/web/web.go), [header](https://github.com/alireza0/s-ui/blob/HEAD/api/apiV2Handler.go), [status selection](https://github.com/alireza0/s-ui/blob/HEAD/api/apiService.go). Only sing-box running is read, and maintenance suppresses the signal. Version must be pinned independently. Never request the sys, sessions or client data. GPL upstream.
+
+These are two more parser contracts, not live verification. Use an operator-controlled gateway for non-root panel base paths. Neither reader infers online users or host utilization. The original X-UI and Alireza X-UI status methods differ. No session automation or user-list fallback is supported. Rebecca, H-UI, Hiddify Manager and unverified forks remain unavailable until their upstream identity, aggregate-only route, authentication and supported version are documented.

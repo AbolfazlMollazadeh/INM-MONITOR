@@ -73,6 +73,21 @@ with tempfile.TemporaryDirectory() as work:
                 if screenshots and role=="admin":
                     page.wait_for_timeout(400)
                     page.screenshot(path=screenshots+"/overview.png",full_page=True)
+                if role=="admin":
+                    page.locator("nav button").nth(12).click()
+                    page.locator("#view .editor").first.locator('input[name=enabled]').check()
+                    page.locator("#view .editor").first.locator("button").click()
+                    page.wait_for_selector("text=YOUR BRAND HERE")
+                    assert page.evaluate("data.campaigns.enabled === true")
+                    page.locator("nav button").nth(13).click()
+                    page.locator("#view summary").first.click()
+                    for name,v in {"id":"trial","title":"Test","component":"Gateway","rule":"cpu"}.items():
+                        page.fill(f'input[name={name}]',v)
+                    page.check('input[name=enabled]')
+                    page.click("#view .editor button")
+                    page.wait_for_selector("#view summary:text-is('Test')")
+                    assert page.evaluate("async()=> (await (await fetch('/status/trial')).text()).includes('Gateway')")
+                    print("Authenticated sponsorship and publication actions passed")
                 page.click("#theme")
                 page.click("#lang")
                 if screenshots and role=="admin":

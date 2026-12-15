@@ -64,7 +64,7 @@ function editor(parent,path,fields,defaults={}){
   if(Array.isArray(type))for(const choice of type)el(field,"option",choice).value=choice;
   else field.type=type;
   if(type==="checkbox")field.checked=Boolean(defaults[key]??initial);
-  else field.value=defaults[key]??initial;
+  else field.value=defaults[key]??(Array.isArray(type)?type[0]:initial);
  }
  el(form,"button",t("Save","ذخیره"),"primary");
  form.onsubmit=e=>{

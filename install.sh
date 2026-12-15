@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Experimental user installation from an authenticated Git checkout.
+set -euo pipefail
+umask 077
+die(){ printf '%s\n' "$*" >&2; exit 1; }
+(( EUID != 0 )) || die "Run as an unprivileged user / با کاربر عادی اجرا کنید"
+[[ $HOME == /* && $HOME != / ]] || die 'Invalid HOME'
+checkout=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+root=$HOME/.local/share/inm-monitor
+bin=$HOME/.local/bin
+repo=https://github.com/AbolfazlMollazadeh/INM-MONITOR.git
+mode= lang= action=install rev=
+while (($#)); do
+    case $1 in
+        --mode) mode=${2:?}; shift;;
+        --lang) lang=${2:?}; shift;;
+        --revision) rev=${2:?}; shift;;
+        --update) action=update; rev=${2:?}; shift;;
+        --rollback) action=rollback;;
+        *) die 'Usage: install.sh --revision SHA [--mode standalone|central|agent] [--lang en|fa] | --update SHA | --rollback';;
+    esac
+    shift
+done
+. /etc/os-release
+case "$ID:$VERSION_ID" in ubuntu:22.04|ubuntu:24.04|debian:12|debian:13) ;; *) die "Unsupported OS $ID $VERSION_ID";; esac
+case $(uname -m) in x86_64|aarch64) ;; *) die 'Unsupported architecture';; esac
+[[ ! -L $root && ( ! -e $root || -f $root/.managed-v1 ) ]] || die "Unmanaged installation path"
+mkdir -p "$bin" "$root"
+chmod 700 "$root"
+touch "$root/.managed-v1"
+exec 9>"$root/install.lock"
+flock -n 9 || die 'Another installation is active'
+cd "$root"
+mkdir -p versions
+if [[ -f mode ]]; then
+    [[ -z $mode || $mode == "$(cat mode)" ]] || die 'Existing role differs'
+    mode=$(cat mode)
+    lang=$(cat language)
+fi
+if [[ -t 0 && -z $lang ]]; then read -rp 'English / فارسی [en/fa] ' lang; fi
+lang=${lang:-en}
+case $lang in en|fa) ;; *) die 'Expected en or fa';; esac
+if [[ -t 0 && -z $mode ]]; then
+    read -rp '1 Standalone / محلی  2 Central / مرکزی  3 Agent / عامل [1] ' mode
+fi
+case $mode in ''|1|standalone) mode=standalone;; 2|central) mode=central;; 3|agent) mode=agent;; *) die 'Invalid role';; esac
+old=$(readlink current || true)
+for exe in inm-monitor inm-agent; do
+    dest=$bin/$exe
+    if [[ -e $dest || -L $dest ]]; then
+        [[ $(readlink "$dest") == "$root/current/$exe" ]] || die "Unmanaged $dest"
+    fi
+done
+tmp=$(mktemp -d "$root/.stage.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+if [[ $action == rollback ]]; then
+    rev=$(cat previous)
+fi
+[[ $rev =~ ^[0-9a-f]{40}$ ]] || die 'Supply an independently verified full Git commit SHA'
+dir=versions/$rev
+if [[ ! -d $dir ]]; then
+    [[ $action != rollback ]] || die 'Previous build unavailable'
+    for tool in git cargo rustc cc pkg-config tar sha256sum; do
+        command -v "$tool" >/dev/null || die "Missing $tool / نیاز به $tool"
+    done
+    pkg-config --exists openssl || die 'Install libssl-dev'
+    if [[ $action == update ]]; then
+        git init -q "$tmp/git"
+        git -C "$tmp/git" fetch --no-tags --depth=1 "$repo" "$rev"
+        src=$tmp/git
+    else
+        src=$checkout
+    fi
+    export GIT_NO_REPLACE_OBJECTS=1
+    [[ $(git -C "$src" rev-parse "$rev^{commit}") == "$rev" ]] || die 'Revision unavailable'
+    mkdir "$tmp/source" "$tmp/build"
+    git -C "$src" archive "$rev" | tar -xf - -C "$tmp/source"
+    (
+        cd "$tmp/source"
+        cargo build --workspace --locked --release --jobs 2
+        install -m700 target/release/inm-monitor "$tmp/build/engine"
+        if [[ -x target/release/inm-agent ]]; then install -m700 target/release/inm-agent "$tmp/build/"; fi
+        install -m700 install.sh uninstall.sh "$tmp/build/"
+        if [[ -f menu.sh ]]; then install -m700 menu.sh "$tmp/build/inm-monitor"; else cp "$tmp/build/engine" "$tmp/build/inm-monitor"; fi
+        cp configs/inm-monitor.toml "$tmp/build/default.toml"
+        cd "$tmp/build"
+        sha256sum ./* > SHA256SUMS
+    )
+    mv -T "$tmp/build" "$dir"
+fi
+(cd "$dir" && sha256sum -c SHA256SUMS)
+[[ $mode == standalone || -x $dir/inm-agent ]] || die 'Distributed role unavailable'
+[[ -f config.toml ]] || install -m600 "$dir/default.toml" config.toml
+"$dir/engine" config validate --config config.toml
+"$dir/engine" doctor
+if [[ -n $old && $old != "$dir" ]]; then
+    printf '%s\n' "${old##*/}" > "$tmp/previous"
+    mv -T "$tmp/previous" previous
+fi
+printf '%s\n' "$mode" > mode
+printf '%s\n' "$lang" > language
+ln -s "$dir" "$tmp/current"
+mv -Tf "$tmp/current" current
+for exe in inm-monitor inm-agent; do
+    if [[ -x current/$exe && ! -L $bin/$exe ]]; then ln -s "$root/current/$exe" "$bin/$exe"; fi
+done
+printf 'INM-MONITOR %s %s\n%s/inm-monitor\n' "$mode" "$rev" "$bin"

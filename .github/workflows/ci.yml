@@ -34,7 +34,7 @@ jobs:
       - run: python3 tests/external.py target/debug/inm-monitor
       - run: git diff --exit-code -- Cargo.lock
   installer:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd

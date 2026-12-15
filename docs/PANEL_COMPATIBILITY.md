@@ -14,7 +14,7 @@ Planned means a requested target. Under investigation means identity or contract
 | Hiddify Manager | Planned | Separate manager capabilities from client functionality |
 | Remnawave | Fixture-tested | 3.4.11 system stats |
 | Alireza X-UI | Under investigation | Compare fork contract with X-UI releases |
-| S-UI | Planned | Identify upstream and version discovery mechanism |
+| S-UI | Fixture-tested | alireza0 1.6.11 sing-box status through a GET-only gateway, after RC1 |
 | H-UI | Planned | Confirm project identity and API owner |
 | Generic API adapter | Fixture-tested | Operator-provided aggregate-v1 contract only |
 
